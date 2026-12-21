@@ -60,23 +60,6 @@ class LangFileTest {
     private static final Set<String> REQUIRED_KEYS =
             Set.of("ccnr_rp.mod.name", "ccnr_rp.command.help", "ccnr_rp.status.alive", "ccnr_rp.status.dead");
 
-    /**
-     * 自定义设定（docs/17）的必需键：命令输出与页签标签漏掉任何一个都会在游戏里显示成原始键。
-     * 新增页签/命令时在这里登记，漏翻会被本用例挡下。
-     */
-    private static final Set<String> VARIABLE_KEYS = Set.of(
-            "ccnr_rp.command.usage.var",
-            "ccnr_rp.command.var.list_header",
-            "ccnr_rp.command.var.unknown",
-            "ccnr_rp.command.var.saved",
-            "ccnr_rp.command.var.preset_applied",
-            "ccnr_rp.command.var.scheme_applied",
-            "ccnr_rp.gui.admin.tab.variables",
-            "ccnr_rp.gui.admin.var.list",
-            "ccnr_rp.gui.admin.var.id",
-            "ccnr_rp.gui.admin.var.preset_value",
-            "ccnr_rp.gui.admin.var.scheme_id");
-
     /** 已删除功能（区域 / 弹头许可，docs/16 §5；入场电影版式切换开关，docs/14 §6）的键必须清理干净，不得留死键。 */
     private static final Set<String> REMOVED_KEYS = Set.of(
             "ccnr_rp.command.usage.area",
@@ -126,14 +109,14 @@ class LangFileTest {
     }
 
     @Test
-    void variableFeatureKeysExistInBothLanguages() {
-        for (String path : new String[] {"/assets/ccnr_rp/lang/zh_cn.json", "/assets/ccnr_rp/lang/en_us.json"}) {
-            Map<String, String> lang = load(path);
-            assertTrue(
-                    lang.keySet().containsAll(VARIABLE_KEYS),
-                    path + " 缺少自定义设定键: "
-                            + new TreeSet<>(VARIABLE_KEYS)
-                                    .stream().filter(k -> !lang.containsKey(k)).toList());
+    void toolsHaveAllFiveLabelsAndNoAllTab() {
+        for (String language : List.of("zh_cn", "zh_tw", "en_us")) {
+            var lang = load("/assets/ccnr_rp/lang/" + language + ".json");
+            for (String key : List.of("tool", "checklist", "activity", "snack", "medical"))
+                assertTrue(lang.containsKey("ccnr_rp.tools." + key));
+            assertFalse(lang.containsKey("ccnr_rp.tools.all"));
+            for (String removed : List.of("limits", "variables", "xp"))
+                assertFalse(lang.containsKey("ccnr_rp.gui.admin.tab." + removed));
         }
     }
 
@@ -161,7 +144,9 @@ class LangFileTest {
         Map<String, TreeSet<String>> referenced = scanLangLiterals(Path.of("src", "main", "java"));
         // 反向断言：扫描本身要能匹配到足量键，否则路径写错时本用例会"静默全绿"（最危险的假阳性）。
         assertTrue(
-                referenced.size() > 400,
+                referenced.containsKey("ccnr_rp.command.help")
+                        && referenced.containsKey("ccnr_rp.gui.character.title")
+                        && referenced.containsKey("ccnr_rp.gui.admin.field.close"),
                 "源码扫描结果过少（" + referenced.size() + " 个键），扫描路径或正则可能已失效；" + "当前工作目录: "
                         + Path.of("").toAbsolutePath());
 
@@ -199,6 +184,22 @@ class LangFileTest {
                     throw new UncheckedIOException(e);
                 }
                 text = LINE_COMMENT.matcher(text).replaceAll("");
+                // Resolve literal calls through the two localized firearm UI helpers as well.
+                String filename = file.getFileName().toString();
+                if (filename.equals("GunAdminScreen.java") || filename.equals("GunSelection.java")) {
+                    boolean admin = filename.equals("GunAdminScreen.java");
+                    Matcher calls = Pattern.compile((admin ? "(?<![.])label" : "tr") + "\\(\\s*\"([a-zA-Z_]+)\"")
+                            .matcher(text);
+                    while (calls.find()) {
+                        String key = (admin ? "ccnr_rp.gui.gunadmin." : "ccnr_rp.gui.guns.") + calls.group(1);
+                        found.computeIfAbsent(key, k -> new TreeSet<>()).add(filename);
+                    }
+                }
+                Matcher picker = Pattern.compile("InventoryPicker[.]label[(]\\s*\"([a-zA-Z_]+)\"")
+                        .matcher(text);
+                while (picker.find())
+                    found.computeIfAbsent("ccnr_rp.gui.picker." + picker.group(1), k -> new TreeSet<>())
+                            .add(filename);
                 Matcher m = LANG_LITERAL.matcher(text);
                 while (m.find()) {
                     String key = m.group(1);

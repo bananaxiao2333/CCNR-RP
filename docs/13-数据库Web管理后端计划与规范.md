@@ -135,7 +135,7 @@ Web 端保存/导入前，必须镜像模组的**纯逻辑校验器**（docs/02~
 - **experience_rules.json**：eventId ∈ 注册表、表达式语法+类型（condition/value/title，避免除零/类型不匹配）、id 唯一。
 - **limits.json**：type(GLOBAL/FACTION/PROFESSION)、limit≥0、target 引用。
 - **sequences.json / animations.json**：步骤类型注册、duration 越界钳制、lanng 键存在性。
-- **professions 装备 loadout**：槽位/物品 ResourceLocation/count/NBT base64 结构。
+- **职业武器库 `armory`**。校验职业内条目编号唯一，检查 `category`（`weapon`、`armor`、`supply`、`tool`）、0–40 槽位、物品注册名、数量和 NBT。允许上架同槽候选物品，实际部署时同槽只能选择一件。
 
 实现：`rp/validators.py` 用**与模组相同规则**做结构校验（复用模组语义，不重造新 schema），输出「字段:原因」；校验失败拒绝写库（返回 422 + 精确原因），**绝不写一个模组解析不了的结构**。
 
@@ -207,7 +207,7 @@ Web 端保存/导入前，必须镜像模组的**纯逻辑校验器**（docs/02~
 2. **仪表盘**：各表计数（config/assets/users…）、active 配置档、schema/健康、最近变更时间。
 3. **配置档管理**：list / create / activate / 标记 active；切换后所有配置页随之切换。
 4. **配置编辑**（每 config_key 一页，表单 + JSON 双视图并可切换）：
-   - 阵营/职业（factions.json：职业、阵营、关系、阵营组、装备/复活点/音乐/CMDCam/无线电——按 §7 校验）。
+    - 阵营/职业（factions.json 中的职业、阵营、关系、阵营组、武器库、复活点、音乐、CMDCam、无线电，按 §7 校验）。
    - 事件/阶段/刷新波/限制（events / phases / spawn_waves / limits）。
    - 经验规则（experience_rules）、序列（sequences）、动画（animations）。
    - 设置（settings.json）。
@@ -231,7 +231,7 @@ Web 端保存/导入前，必须镜像模组的**纯逻辑校验器**（docs/02~
 - **阵营（factions.json）**：阵营 CRUD（id/name/color/description/icon/tier/music/cmdcamScene/radio{ speaker,lines[{text,wait}] }/spawn{ rule,points[{x,y,z,dim}] }）；字段保存遵循「结构性保留」。
 - **阵营组（factions.json groups）**：id + memberIds[]；创建/删除；组不可嵌套组。
 - **关系（relations + relationRules）**：from[]/to[]/type(hostile|neutral|friendly)/内部关系（省略 to）；set/upsert/update（按 original 定位原位替换）/remove；顺序=优先级。
-- **职业（professions）**：CRUD（id/name/factionId/selfDeploy/unlockLevel/loadout{ inventory[{slot,item,count,nbt}], armor[...], offhand{...} }/music/profile/cmdcamScene/radio/radioDisabled/spawn）。
+- **职业（professions）**。CRUD 字段包括 `id/name/factionId/selfDeploy/unlockLevel/armory/music/profile/cmdcamScene/radio/radioDisabled/spawn`。`armory` 为条目数组，字段见[职业与武器库](03-profession.md)。
 - **设置（settings.json）**：forceObserving/openPanelOnJoin/forceRetain/deployAdventureMode/hudEnabled/hudProfessionText/hudFactionText/hudHealthText/firstJoinAutoDeploy/firstJoinProfession。
 - **事件（events.json）**：CRUD（id/enabled/durationSeconds/triggers[]/tasks[{id,xp}]/hooks{startAnimation,spawnWave,notify{titleKey}}/sequence[]）。
 - **阶段（phases.json）**：CRUD（id/order/durationMinutes/steps[]）。
@@ -242,12 +242,12 @@ Web 端保存/导入前，必须镜像模组的**纯逻辑校验器**（docs/02~
 - **动画（animations.json）**：序列步骤（TITLE/SUBTITLE/ACTIONBAR/FADE/CAMERA/PARTICLE/SOUND）与钩子绑定——至少 JSON 编辑 + 结构校验。
 
 ### 14.2 特殊操作（不只改数据，还要触发/预览/同步）
-- **保存职业装备**：loadout 只替换 loadout，**不吞**其它字段（`setProfessionLoadout`）。
+- **更新职业武器库**。`setProfessionArmory` 仅替换该职业的 `armory`，保留其他字段。编辑分类或名称时保留原条目的物品、数量和 NBT。
 - **部署点/复活点**：阵营/职业 spawn（rule + points）+ 管理端「传送到部署点」（跨维）。
 - **无线电**：阵营/职业 radio 编辑（`setFactionRadio` / `upsertProfession` radio）。
 - **影响预检**：删除/改名前（`onManagerImpact`）列出引用该实体的 users/waves/events/phases/professions。
 - **全服广播同步**：任何配置变更后 `broadcastConfigAll`（编辑者立即 + 其余异步）；面板保存后体现「已同步」。
-- **运行时动作（可选、受控）**：管理刷身（`onAdminSelfProfession`）、保存装备（`onAdminSaveProfessionFull`）——标注「运行时权威在模组」。
+- **运行时动作（可选、受控）**。管理刷身及从主手上架均由模组执行，服务端校验权限并读取主手物品栈。
 
 ### 14.3 资源域
 - 音乐（audio/*.ogg）：列表/播放/上传/删除；图标（textures/*.png）：预览/上传/删除；格式（OGG 魔数/PNG 规格）+ 大小 + sha256。

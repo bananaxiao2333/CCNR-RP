@@ -28,15 +28,15 @@ public final class ClientSetup {
             GLFW.GLFW_KEY_K,
             "key.categories.ccnr_rp");
 
-    /** 招募邀请菜单开关（交互式弹窗）；右侧常驻悬浮 HUD 不受此热键控制。 */
-    public static final KeyMapping OPEN_RECRUIT = new KeyMapping(
-            "key.ccnr_rp.recruit_menu",
-            KeyConflictContext.IN_GAME,
-            InputConstants.Type.KEYSYM,
-            GLFW.GLFW_KEY_R,
-            "key.categories.ccnr_rp");
-
     private ClientSetup() {}
+
+    @SubscribeEvent
+    public static void addClothing(net.minecraftforge.client.event.EntityRenderersEvent.AddLayers event) {
+        for (String skin : event.getSkins()) {
+            net.minecraft.client.renderer.entity.player.PlayerRenderer renderer = event.getSkin(skin);
+            if (renderer != null) renderer.addLayer(new WorkshopLayer(renderer));
+        }
+    }
 
     @SubscribeEvent
     public static void registerShaders(net.minecraftforge.client.event.RegisterShadersEvent event) {
@@ -46,17 +46,11 @@ public final class ClientSetup {
     @SubscribeEvent
     public static void registerKeys(RegisterKeyMappingsEvent event) {
         event.register(OPEN_CHARACTERS);
-        event.register(OPEN_RECRUIT);
     }
 
     @SubscribeEvent
     public static void registerOverlays(RegisterGuiOverlaysEvent event) {
         event.registerAboveAll("ccnr_rp_fade", (gui, gfx, partial, w, h) -> FadeOverlay.render(gfx, w, h));
-        event.registerAboveAll(
-                "ccnr_rp_recruit",
-                (gui, gfx, partial, w, h) -> com.ccnrcom.rp.client.RecruitOverlayHud.render(gfx, w, h));
-        // 注意：状态栏与事件横幅不再注册 HUD 覆盖层——仅在背包（InventoryScreen）打开时绘制，
-        // 见 ClientForgeEvents.onScreenRender
         // 结算明细逐行（右下角红/绿）：常驻覆盖层，非背包内也可见
         event.registerAboveAll("ccnr_rp_xp", (gui, gfx, partial, w, h) -> XpHudOverlay.render(gfx, w, h));
         // 刚入服 5 秒：右下角三状态栏（职位/阵营/血量）常驻显示，不管背包是否打开（内部按入服时刻门控）

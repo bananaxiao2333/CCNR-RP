@@ -18,7 +18,10 @@ class AssetRepositoryTest {
     @Test
     void roundtripViaTempSqlite(@TempDir Path dir) throws Exception {
         Path props = dir.resolve("db.properties");
-        Files.writeString(props, "db.enabled=true\ndb.mode=sqlite\ndb.file=" + dir.resolve("test.db") + "\n");
+        Files.writeString(
+                props,
+                "db.enabled=true\ndb.mode=sqlite\ndb.file="
+                        + dir.resolve("test.db").toString().replace('\\', '/') + "\n");
         Database db = new Database(DbConfig.load(props));
         com.ccnrcom.rp.CCNRRPMod.database = db; // 静态仓储（AssetRepository）路由到 CCNRRPMod.database
         assertTrue(db.connect());

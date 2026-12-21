@@ -26,8 +26,7 @@ public final class KillFriendlyNoticeHud {
     private static long shownAt = 0;
 
     private static final long DURATION_MS = 6_000L;
-    private static final int ROW_H = 11;
-    private static final int LINE_GAP = 2;
+    private static final int ROW_H = 15;
 
     private KillFriendlyNoticeHud() {}
 
@@ -58,7 +57,6 @@ public final class KillFriendlyNoticeHud {
             return; // 电影黑屏期间不显示
         }
         var font = mc.font;
-        // 三行：标题（红色醒目）+ 阵营·职业 + 玩家名·UUID（第二/三行次要色）
         String title = Component.translatable("ccnr_rp.hud.kill_friendly.title").getString();
         String fac = factionName(victimFactionId);
         String prof = professionName(victimProfessionId);
@@ -66,25 +64,26 @@ public final class KillFriendlyNoticeHud {
                 .getString();
         String line3 = Component.translatable("ccnr_rp.hud.kill_friendly.player", victimName, victimUuid)
                 .getString();
-        int bw = Math.max(Math.max(font.width(title), font.width(line2)), Math.max(font.width(line3), 120)) + 28;
-        int boxH = ROW_H * 3 + LINE_GAP * 2 + 16;
+        int textW = Math.min(w - 40, Math.max(font.width(title), Math.max(font.width(line2), font.width(line3))));
+        int bw = textW + 24;
+        var playerLines = RpTheme.wrapText(font, line3, textW);
+        int boxH = 16 + font.lineHeight + ROW_H * (1 + playerLines.size());
         // 锚点 = 聊天区底部 + 聊天区高度 + 可配置偏移：提示贴在聊天区上方（ChatComponent 底部距屏底 40px，
         // 渲染时整体按 chatScale 缩放，屏幕像素高度 = getHeight() * getScale()）。
         var chat = mc.gui.getChat();
         int chatBottom = h - 40;
         int chatHeightPx = (int) Math.ceil(chat.getHeight() * chat.getScale());
         int offset = Math.max(0, ClientCharacterState.killNoticeOffset());
-        int x = 10;
-        int y = chatBottom - chatHeightPx - offset - boxH;
-        if (y < 10) {
-            y = 10; // 兜底：聊天区异常高（如全屏聊天）时至少留在屏幕内
+        int x = 8;
+        int y = Math.max(8, chatBottom - chatHeightPx - offset - boxH);
+        RpTheme.hudCard(g, x, y, x + bw, y + boxH, RpTheme.STATUS_DEAD);
+        g.drawString(font, RpTheme.clip(font, title, textW), x + 12, y + 8, RpTheme.TEXT_PRIMARY, false);
+        g.drawString(font, RpTheme.clip(font, line2, textW), x + 12, y + 8 + ROW_H, RpTheme.TEXT_SECONDARY, false);
+        int ty = y + 8 + ROW_H * 2;
+        for (String line : playerLines) {
+            g.drawString(font, line, x + 12, ty, RpTheme.TEXT_SECONDARY, false);
+            ty += ROW_H;
         }
-        // 警示浮层卡片（与事件横幅同款底；红边 + 左侧红色状态条）
-        RpTheme.hudCard(g, x, y, x + bw, y + boxH, RpTheme.RED_DIM, RpTheme.SURFACE_ALERT);
-        RpTheme.accentBar(g, x, y, x + 3, y + boxH, RpTheme.STATUS_DEAD);
-        g.drawString(font, title, x + 14, y + 6, RpTheme.RED, true);
-        g.drawString(font, line2, x + 14, y + 6 + ROW_H + LINE_GAP, RpTheme.TEXT_PRIMARY, true);
-        g.drawString(font, line3, x + 14, y + 6 + (ROW_H + LINE_GAP) * 2, RpTheme.TEXT_SECONDARY, true);
     }
 
     private static String factionName(String fid) {

@@ -22,7 +22,9 @@ class ConfigStoreTest {
     void saveLoadAndProfileIsolation(@TempDir Path dir) throws Exception {
         Path props = dir.resolve("db.properties");
         Files.writeString(
-                props, "db.enabled=true\ndb.mode=sqlite\ndb.file=" + dir.resolve("test.db") + "\ndb.profile=default\n");
+                props,
+                "db.enabled=true\ndb.mode=sqlite\ndb.file="
+                        + dir.resolve("test.db").toString().replace('\\', '/') + "\ndb.profile=default\n");
         Database db = new Database(DbConfig.load(props));
         com.ccnrcom.rp.CCNRRPMod.database = db;
         try {

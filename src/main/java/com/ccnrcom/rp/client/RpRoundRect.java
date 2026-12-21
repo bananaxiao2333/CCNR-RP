@@ -35,15 +35,27 @@ public final class RpRoundRect {
                             DefaultVertexFormat.POSITION_COLOR),
                     s -> shader = s);
         } catch (Exception e) {
-            // 回退：方角
+            shader = null;
+            com.mojang.logging.LogUtils.getLogger().warn("圆角着色器加载失败，使用矩形绘制", e);
         }
     }
 
     public static void fill(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb) {
-        // v1.0.5 全局直角模式：忽略圆角，统一走方角矩形（军事终端风格）。
-        radius = 0f;
-        if (radius <= 0) {
-            g.fill(x1, y1, x2, y2, argb);
+        draw(g, x1, y1, x2, y2, radius, argb, 0, false);
+    }
+
+    private static void draw(
+            GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int argb, int border, boolean stroke) {
+        int size = Math.min(x2 - x1, y2 - y1);
+        if (size <= 0) return;
+        radius = Math.min(Math.max(radius, 0f), Math.min(RpTheme.RADIUS_LARGE, size / 2f));
+        if (radius == 0 || shader == null || size <= 2) {
+            if (!stroke || size <= 2) {
+                g.fill(x1, y1, x2, y2, stroke ? border : argb);
+            } else {
+                g.renderOutline(x1, y1, x2 - x1, y2 - y1, border);
+                g.fill(x1 + 1, y1 + 1, x2 - 1, y2 - 1, argb);
+            }
             return;
         }
         ShaderInstance sh = shader;
@@ -55,6 +67,13 @@ public final class RpRoundRect {
         sh.safeGetUniform("u_Rect").set(center.x(), center.y(), (x2 - x1) / 2f * poseScale, (y2 - y1) / 2f * poseScale);
         sh.safeGetUniform("u_Radius").set(radius * poseScale);
 
+        sh.safeGetUniform("u_Stroke").set(stroke ? poseScale : 0f);
+        sh.safeGetUniform("u_Border")
+                .set(
+                        (border >> 16 & 255) / 255f,
+                        (border >> 8 & 255) / 255f,
+                        (border & 255) / 255f,
+                        (border >>> 24) / 255f);
         float a = (argb >>> 24) / 255f;
         float r = (argb >> 16 & 0xFF) / 255f;
         float gr = (argb >> 8 & 0xFF) / 255f;
@@ -73,9 +92,8 @@ public final class RpRoundRect {
         RenderSystem.disableBlend();
     }
 
-    /** 描边（内部两次填充模拟：先描边色外扩再主题色内缩）。 */
+    /** 单次合成，描边不覆盖内部的透明区域。 */
     public static void outlined(GuiGraphics g, int x1, int y1, int x2, int y2, float radius, int border, int fill) {
-        fill(g, x1, y1, x2, y2, radius, border);
-        fill(g, x1 + 1, y1 + 1, x2 - 1, y2 - 1, Math.max(0, radius - 1), fill);
+        draw(g, x1, y1, x2, y2, radius, fill, border, true);
     }
 }

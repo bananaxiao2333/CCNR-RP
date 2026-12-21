@@ -72,9 +72,7 @@ final class DataCommand {
                 () -> Component.translatable(
                         "ccnr_rp.data.status.traffic",
                         s.get("sentOk").getAsLong(),
-                        s.get("sentFail").getAsLong(),
-                        s.get("pending").getAsLong(),
-                        s.get("dropped").getAsLong()),
+                        s.get("sentFail").getAsLong()),
                 false);
         String err = s.get("lastError").getAsString();
         if (!err.isBlank()) {
@@ -83,8 +81,7 @@ final class DataCommand {
         source.sendSuccess(
                 () -> Component.translatable(
                         "ccnr_rp.data.status.profiles",
-                        s.getAsJsonObject("profiles").get("known").getAsInt(),
-                        s.getAsJsonObject("profiles").get("failed").getAsInt()),
+                        s.getAsJsonObject("profiles").get("known").getAsInt()),
                 false);
         return 1;
     }
@@ -122,8 +119,7 @@ final class DataCommand {
             source.sendSuccess(() -> Component.translatable("ccnr_rp.data.status.absent"), false);
             return 0;
         }
-        // 只投递一条（FIFO，见 DataOutbox 的说明）；这里不等待结果，进度用 /rp data status 看
-        data.tick();
+        data.flush();
         source.sendSuccess(() -> Component.translatable("ccnr_rp.data.flush.sent"), false);
         return 1;
     }

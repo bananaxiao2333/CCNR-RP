@@ -16,13 +16,11 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 /**
- * 多模式（P15）：mode = 一整套「阶段 + 事件 + 波次库 + 动画 + 结局剧本」的剧本，可整体激活/切换。
  *
  * <p>数据：{@code config/ccnr_rp/modes.json} 登记所有 mode 并标记当前激活；每个 mode 的剧本配置位于
  * {@code config/ccnr_rp/modes/<modeId>/<基础文件名>}（如 phases.json / events.json / spawn_waves.json / animations.json）。
  * 未激活任何 mode（active 为空）时，剧本配置回退到顶层基础文件（兼容旧行为）。
  *
- * <p>热切换 = 重读新激活 mode 的全套配置 + 重置剧本运行时（阶段回第 0 幕、事件/波次状态清零、停掉播放中动画）。
  * 公共部分（阵营/职业/档案/经验）不属单模式，全局共享。切换不再持久化"未结束的剧本"。
  */
 public final class ModeManager {
@@ -181,12 +179,6 @@ public final class ModeManager {
 
     /** 供 {@link CCNRRPMod} 在模式切换后重置剧本运行时（阶段回第 0 幕，事件/波次重载，停动画）。 */
     public static void resetScenarioRuntime() {
-        if (CCNRRPMod.eventManager != null) {
-            CCNRRPMod.eventManager.reload();
-        }
-        if (CCNRRPMod.spawnFramework != null) {
-            CCNRRPMod.spawnFramework.reload();
-        }
         if (CCNRRPMod.animationEngine != null) {
             CCNRRPMod.animationEngine.reload();
         }

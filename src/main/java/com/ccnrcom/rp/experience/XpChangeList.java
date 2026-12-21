@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * 经验变化列表（纯逻辑）：一个存活角色的待结算经验变化描述。
- * 合并语义：同 ruleId 的条目 value 相加、title 取后来者；不同规则追加（保持插入顺序）。
+ * 保留历史存档使用的 ruleId 作为合并键。同键数值相加、标题取后来者，新键按顺序追加。
  */
 public final class XpChangeList {
 
@@ -18,7 +18,7 @@ public final class XpChangeList {
 
     private XpChangeList() {}
 
-    /** 新增一条变化（按规则合并）；返回新列表（不可变语义）。 */
+    /** 按条目标识合并，返回新列表。 */
     public static List<XpChange> add(List<XpChange> list, String ruleId, String title, long value) {
         List<XpChange> out = new ArrayList<>(list.size() + 1);
         boolean merged = false;

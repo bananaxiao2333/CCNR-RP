@@ -63,15 +63,13 @@ public final class StatusManager {
         }
         String uuid = player.getUUID().toString();
         deathSpots.remove(player.getUUID()); // 死亡地点记录随下线清除（复活处理只针对在线死亡）
-        // 征召兵随下线消失（临时内容）
-        com.ccnrcom.rp.sequence.SequenceEngine.removeConscriptFor(uuid);
         if (CCNRRPMod.users == null
                 || (CCNRRPMod.managerSettings != null && !CCNRRPMod.managerSettings.forceRetain())) {
             return; // 未开启“强制保留角色”：离服不自动判死
         }
         if (CCNRRPMod.users.isAlive(uuid)) {
             if (CCNRRPMod.experience != null) {
-                CCNRRPMod.experience.emitDeath(uuid, "offline");
+                CCNRRPMod.experience.reportDeath(uuid, "offline");
             }
             retire(uuid, player, "offline", RetireFlag.of(RetireFlag.SPAWN_CORPSE, RetireFlag.OFFLINE));
         }
@@ -117,8 +115,7 @@ public final class StatusManager {
             // 而不是退回床边裸复活——否则玩家会停在出生点、既不旁观也拿不到部署提示（issue #1 第二症状）。
             if (CCNRRPMod.users != null) {
                 String uuid = player.getUUID().toString();
-                boolean deployed =
-                        CCNRRPMod.users.isAlive(uuid) || com.ccnrcom.rp.sequence.SequenceEngine.isConscripted(uuid);
+                boolean deployed = CCNRRPMod.users.isAlive(uuid);
                 if (!deployed) {
                     player.setGameMode(GameType.SPECTATOR);
                 }
@@ -139,10 +136,7 @@ public final class StatusManager {
     }
 
     /**
-     * 统一死亡流程（普通用户与征召兵走同一套）：
-     * 1) 征召身份清理（如有，征召兵只是临时名字）；
      * 2) 记录死亡地点（重生时由 onPlayerRespawn 切旁观并传回尸体旁）；
-     * 3) 用户在场（ALIVE）→ 判死 + 结算（先玩家加分后角色结算）；无在场但以征召兵在场 → 玩家值班加分结算（角色不存在则跳过角色结算）。
      */
     @SubscribeEvent
     public void onLivingDeath(LivingDeathEvent event) {
@@ -150,15 +144,7 @@ public final class StatusManager {
             return;
         }
         String uuid = player.getUUID().toString();
-        long conscriptDuty = com.ccnrcom.rp.sequence.SequenceEngine.conscriptDutySeconds(uuid);
-        boolean wasConscript = com.ccnrcom.rp.sequence.SequenceEngine.removeConscriptFor(uuid);
-        // 征召执勤时长并入用户档案（统一结算：征召结束与普通死亡同一函数、同一逐行绿/红）
-        if (wasConscript && conscriptDuty > 0 && CCNRRPMod.users != null) {
-            long duty = CCNRRPMod.users.dutySeconds(uuid) + conscriptDuty;
-            CCNRRPMod.users.setXpDuty(uuid, CCNRRPMod.users.userXp(uuid), duty);
-            CCNRRPMod.users.save();
-        }
-        // 击杀事件：玩家击杀任意生物 → 击杀者（仅正式用户在场时广播，经验系统 v3 规则引擎消费）。
+        // 仅上报在场玩家的击杀事件。
         // 直接伤害源为弹射物（弓箭等）时取造成者（getEntity 已回退 causingEntity）。
         net.minecraft.world.entity.Entity killer = event.getSource().getEntity();
         if (!(killer instanceof net.minecraft.server.level.ServerPlayer)) {
@@ -169,7 +155,7 @@ public final class StatusManager {
                 && !attacker.getUUID().equals(player.getUUID())
                 && CCNRRPMod.users != null
                 && CCNRRPMod.users.isAlive(attacker.getUUID().toString())) {
-            CCNRRPMod.experience.emitKill(attacker.getUUID().toString(), attacker, player);
+            CCNRRPMod.experience.reportKill(attacker.getUUID().toString(), attacker, player);
         }
         // 击杀信息（死亡通知 + 友好提示共用）：击杀者↔被击杀者双方阵营与生效关系。
         // 仅双方均为正式用户且有档案/阵营时计算；未知阵营 try/catch 按无关系处理，不打断主流程。
@@ -230,23 +216,16 @@ public final class StatusManager {
                             victimFaction,
                             CCNRRPMod.users.professionId(player.getUUID().toString())));
         }
-        // 统一：清除客户端征召身份（幂等）。
         // 注意：不在死亡瞬间切旁观者——否则打断原版掉落与 Corpse 尸体生成；重生时由 onPlayerRespawn 切旁观并传回尸体旁。
-        RpChannels.sendTo(player, new RpPackets.ConscriptStateS2C(""));
-        // 死亡记账范围：正式在场（ALIVE）玩家 + 已有档案但当前不在场者（观察者/残留 DEAD/征召兵）。
         // 后者过去整段跳过退场，于是"死亡前就不是在场身份"的玩家既不写冷却、也不记死亡地点，
         // 重生直接退回出生点且不进观察流程（issue #1 第二症状）。
         if (CCNRRPMod.users != null && (CCNRRPMod.users.isAlive(uuid) || CCNRRPMod.users.hasProfile(uuid))) {
-            // 死亡事件（结算开始前赋予）：规则先入列表，随后结算把死亡扣分/加分并入最终结果
+            // 先上报死亡，再结算已有条目。
             if (CCNRRPMod.experience != null) {
-                CCNRRPMod.experience.emitDeath(uuid, "death");
+                CCNRRPMod.experience.reportDeath(uuid, "death");
             }
             // 正式用户死亡：统一退场（状态迁移 + 冷却 + 结算；遗体由 Corpse 模组自动生成，不 SPAWN_CORPSE）
             retire(uuid, player, "death", RetireFlag.of());
-        } else if (wasConscript && CCNRRPMod.experience != null) {
-            // 征召兵死亡（用户本身非在场，状态 OBSERVING）：同一结算函数（执勤时长已并入档案）
-            CCNRRPMod.experience.emitDeath(uuid, "death");
-            CCNRRPMod.experience.settleUserDown(uuid, player, "ccnr_rp.xp.settle.death", "death");
         }
     }
 
@@ -279,7 +258,7 @@ public final class StatusManager {
             }
             if (player == null) {
                 if (CCNRRPMod.experience != null) {
-                    CCNRRPMod.experience.emitDeath(uuid, "offline");
+                    CCNRRPMod.experience.reportDeath(uuid, "offline");
                 }
                 retire(uuid, null, "offline-late", RetireFlag.of(RetireFlag.OFFLINE));
             }
@@ -302,11 +281,9 @@ public final class StatusManager {
             if (p.isDeadOrDying()) {
                 continue; // 死亡界面中不切旁观：防打断掉落/尸体生成，重生时由 onPlayerRespawn 处理
             }
-            // 仅「观察者轮询兜底」：无在场身份（用户/征召）的玩家保持旁观者模式。
             // 非观察者（有在场身份）不再强制切回生存——不干预玩家/管理员的游戏模式选择。
             String uuid = p.getUUID().toString();
-            boolean deployed =
-                    CCNRRPMod.users.isAlive(uuid) || com.ccnrcom.rp.sequence.SequenceEngine.isConscripted(uuid);
+            boolean deployed = CCNRRPMod.users.isAlive(uuid);
             if (!deployed && p.gameMode.getGameModeForPlayer() != GameType.SPECTATOR) {
                 p.setGameMode(GameType.SPECTATOR);
                 // 漂移纠正 = 一次真正的状态变化（不是每 2 秒重复的动作）：此刻也把背包与阵营属性收掉。
@@ -326,8 +303,7 @@ public final class StatusManager {
     public void onEntityItemPickup(EntityItemPickupEvent event) {
         if (event.getEntity() instanceof ServerPlayer player && CCNRRPMod.users != null) {
             String uuid = player.getUUID().toString();
-            boolean deployed =
-                    CCNRRPMod.users.isAlive(uuid) || com.ccnrcom.rp.sequence.SequenceEngine.isConscripted(uuid);
+            boolean deployed = CCNRRPMod.users.isAlive(uuid);
             if (!deployed) {
                 event.setCanceled(true); // 观察者不可拾取
             }
@@ -436,7 +412,6 @@ public final class StatusManager {
     }
 
     /**
-     * 唯一退场核心：普通死亡 / 判死 / 下班(退役) / 征召结束全部汇入此入口。
      * 行为差异一律由 {@link RetireFlag} 控制（SPAWN_CORPSE / OFFLINE / SKIP_SETTLE），
      * 共用同一状态迁移 + 同一结算函数（settleUserDown）+ 同一逐行绿/红。
      */
@@ -470,7 +445,6 @@ public final class StatusManager {
         String charName = playerOrNull != null ? playerOrNull.getName().getString() : "";
         long cooldownMs = CCNRRPConfig.DEATH_COOLDOWN_MINUTES.get() * 60000L;
         if (alive) {
-            // 死亡/判死 → 观察模式（OBSERVING）+ 复活冷却标记：不可自部署，等冷却结束或复活波/FORCE_PICK 强制复活
             CCNRRPMod.users.setCooldown(playerUuid, System.currentTimeMillis() + cooldownMs);
             CCNRRPMod.users.setStatus(playerUuid, CharacterStatus.OBSERVING);
             CCNRRPMod.users.save();

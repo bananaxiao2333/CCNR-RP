@@ -39,8 +39,8 @@ public final class ManagerSettings {
         o.addProperty("hudProfessionText", true);
         o.addProperty("hudFactionText", false);
         o.addProperty("hudHealthText", false);
-        o.addProperty("firstJoinAutoDeploy", true);
-        o.addProperty("firstJoinProfession", "m5_intern");
+        o.addProperty("firstJoinAutoDeploy", false);
+        o.addProperty("firstJoinProfession", "hq_ceo");
         return o;
     }
 
@@ -110,7 +110,7 @@ public final class ManagerSettings {
 
     /** 首次入服自动部署开关（true=首次入服玩家自动部署为 firstJoinProfession 职业）。 */
     public boolean firstJoinAutoDeploy() {
-        return bool("firstJoinAutoDeploy", true);
+        return bool("firstJoinAutoDeploy", false);
     }
 
     /** 首次入服自动部署的职业 id（管理面板「设置」页可编辑；空串=关闭自动部署）。 */
@@ -118,9 +118,9 @@ public final class ManagerSettings {
         try {
             return state.has("firstJoinProfession")
                     ? state.get("firstJoinProfession").getAsString()
-                    : "m5_intern";
+                    : "hq_ceo";
         } catch (Exception e) {
-            return "m5_intern";
+            return "hq_ceo";
         }
     }
 

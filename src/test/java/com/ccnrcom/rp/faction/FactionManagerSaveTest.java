@@ -63,16 +63,6 @@ class FactionManagerSaveTest {
     private static JsonObject professionRoot() {
         JsonObject root = new JsonObject();
         root.addProperty("version", 1);
-        JsonObject loadout = new JsonObject();
-        JsonArray inv = new JsonArray();
-        JsonObject sword = new JsonObject();
-        sword.addProperty("slot", 0);
-        sword.addProperty("item", "minecraft:iron_sword");
-        sword.addProperty("count", 1);
-        inv.add(sword);
-        loadout.add("inventory", inv);
-        loadout.add("armor", new JsonArray());
-        loadout.add("offhand", new JsonObject());
         JsonObject radio = new JsonObject();
         radio.addProperty("speaker", "指挥官");
         JsonArray lines = new JsonArray();
@@ -92,7 +82,14 @@ class FactionManagerSaveTest {
         prof.addProperty("cmdcamScene", "intro_cam");
         prof.addProperty("radioDisabled", true);
         prof.add("radio", radio);
-        prof.add("loadout", loadout);
+        JsonArray armory = new JsonArray();
+        JsonObject a = new JsonObject();
+        a.addProperty("id", "medic_tool");
+        a.addProperty("slot", 3);
+        a.addProperty("item", "minecraft:compass");
+        a.addProperty("count", 1);
+        armory.add(a);
+        prof.add("armory", armory);
         JsonArray pa = new JsonArray();
         pa.add(prof);
         root.add("professions", pa);
@@ -121,68 +118,6 @@ class FactionManagerSaveTest {
         reload.setAccessible(true);
         reload.invoke(mgr);
         return mgr;
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void setProfessionLoadoutOnlyTouchesLoadout() throws Exception {
-        JsonObject root = professionRoot();
-        Object mgr = allocManager(root);
-        Class<?> c = mgr.getClass();
-        // 新 loadout：只改装备
-        JsonObject newLoadout = new JsonObject();
-        JsonArray inv = new JsonArray();
-        JsonObject gun = new JsonObject();
-        gun.addProperty("slot", 0);
-        gun.addProperty("item", "minecraft:bow");
-        gun.addProperty("count", 1);
-        inv.add(gun);
-        newLoadout.add("inventory", inv);
-        newLoadout.add("armor", new JsonArray());
-        newLoadout.add("offhand", new JsonObject());
-
-        java.lang.reflect.Method set =
-                c.getMethod("setProfessionLoadout", String.class, com.google.gson.JsonObject.class);
-        java.util.List<String> errors = (java.util.List<String>) set.invoke(mgr, "medic", newLoadout);
-        assertTrue(errors.isEmpty(), () -> errors.toString());
-
-        Field rootField = c.getDeclaredField("root");
-        rootField.setAccessible(true);
-        JsonObject after = (JsonObject) rootField.get(mgr);
-        JsonObject prof = after.getAsJsonArray("professions").get(0).getAsJsonObject();
-        // loadout 被替换
-        assertEquals(
-                "minecraft:bow",
-                prof.getAsJsonObject("loadout")
-                        .getAsJsonArray("inventory")
-                        .get(0)
-                        .getAsJsonObject()
-                        .get("item")
-                        .getAsString());
-        // 其它基础配置全部保留（保存装备不得吞掉）
-        assertEquals("audio/medic.wav", prof.get("music").getAsString(), "音乐应保留");
-        assertEquals("项目简历内容", prof.get("profile").getAsString(), "项目简历应保留");
-        assertEquals("intro_cam", prof.get("cmdcamScene").getAsString(), "CMDCam 场景应保留");
-        assertTrue(prof.get("radioDisabled").getAsBoolean(), "无线电禁用开关应保留");
-        assertTrue(prof.has("radio"), "无线电配置应保留");
-        assertTrue(prof.get("selfDeploy").getAsBoolean(), "自部署开关应保留");
-        assertEquals(2, prof.get("unlockLevel").getAsInt(), "解锁等级应保留");
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void setProfessionLoadoutUnknownIdRejected() throws Exception {
-        JsonObject root = professionRoot();
-        Object mgr = allocManager(root);
-        Class<?> c = mgr.getClass();
-        java.lang.reflect.Method set =
-                c.getMethod("setProfessionLoadout", String.class, com.google.gson.JsonObject.class);
-        java.util.List<String> errors = (java.util.List<String>) set.invoke(mgr, "no_such", new JsonObject());
-        assertTrue(!errors.isEmpty(), "未知职业应报错");
-        Field rootField = c.getDeclaredField("root");
-        rootField.setAccessible(true);
-        JsonObject after = (JsonObject) rootField.get(mgr);
-        assertEquals(1, after.getAsJsonArray("professions").size(), "不应新增职业");
     }
 
     @Test

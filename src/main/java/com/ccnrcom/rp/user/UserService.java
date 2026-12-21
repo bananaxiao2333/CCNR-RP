@@ -58,11 +58,6 @@ public final class UserService {
                     xp, at, anySupportRevive, status, professionId, factionId, cooldownUntil, dutySeconds, pendingXp);
         }
 
-        public UserProfile withAnySupport(boolean on) {
-            return new UserProfile(
-                    xp, lastCreateAt, on, status, professionId, factionId, cooldownUntil, dutySeconds, pendingXp);
-        }
-
         public UserProfile withStatus(CharacterStatus newStatus) {
             return new UserProfile(
                     xp,
@@ -386,18 +381,6 @@ public final class UserService {
             }
         }
         return n;
-    }
-
-    // ---------- 支援身份开关 ----------
-
-    public boolean anySupportRevive(String playerUuid) {
-        return profile(playerUuid).anySupportRevive();
-    }
-
-    public void setAnySupportRevive(String playerUuid, boolean on) {
-        UserProfile p = profile(playerUuid);
-        profiles.put(playerUuid, p.withAnySupport(on));
-        save();
     }
 
     private static long num(JsonObject o, String key, long def) {

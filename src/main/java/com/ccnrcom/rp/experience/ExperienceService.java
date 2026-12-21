@@ -6,7 +6,6 @@ package com.ccnrcom.rp.experience;
 
 import com.ccnrcom.rp.CCNRRPMod;
 import com.ccnrcom.rp.config.CCNRRPConfig;
-import com.ccnrcom.rp.experience.ExprParser.Expr;
 import com.ccnrcom.rp.experience.XpChangeList.XpChange;
 import com.ccnrcom.rp.network.RpChannels;
 import com.ccnrcom.rp.network.RpPackets;
@@ -17,7 +16,6 @@ import com.ccnrcom.rp.util.JsonUtil;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,210 +27,25 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-/**
- * 经验服务 v3（事件广播 + 规则引擎，v2.18.0）：<br>
- * 1) 事件广播：character_alive（每 60 秒对每个 ALIVE 用户）/ character_kill / character_death
- *    （结算开始前赋予）；<br>
- * 2) 规则引擎：订阅事件 → 判断表达式（可选，false 跳过）→ 数值表达式 + 标题表达式 →
- *    并入该用户的待结算经验变化列表（同规则合并、标题取后来者）；<br>
- * 3) 结算：列表求和（可为负）计入用户累计 XP 后清空列表（幂等）；触发点 = /rp settle、
- *    死亡/断联退场（事件结束与游戏结束不再自动结算）。<br>
- * 规则存 config/ccnr_rp/experience_rules.json（管理员可编辑，管理面板热重载）。
- */
+/** 账号经验、手动记分与结算。击杀和死亡只上报数据服务。 */
 public final class ExperienceService {
     private static final Logger LOGGER = LogManager.getLogger();
-
-    /** character_alive 事件发布间隔（秒）。 */
-    public static final int ALIVE_INTERVAL_SECONDS = 60;
 
     /** 一次用户结算的汇总结果。 */
     public record SettleSummary(long gain, long newXp, int newLevel, List<XpChange> changes) {}
 
     private final MinecraftServer server;
     private final PendingNoticeStore pending;
-    private List<CompiledRule> rules = List.of();
     private long tickCounter = 0;
-    private long aliveEmitCounter = 0;
-    /** 限频 WARN：ruleId → 上次告警时间。 */
-    private final Map<String, Long> warnAt = new HashMap<>();
-
-    /** 预编译规则（表达式只解析一次）。 */
-    private record CompiledRule(ExperienceRule rule, Expr condition, Expr value, Expr title) {}
 
     public ExperienceService(MinecraftServer server) {
         this.server = server;
         var worldDir = server.getWorldPath(new net.minecraft.world.level.storage.LevelResource("ccnr_rp"));
         this.pending = new PendingNoticeStore(worldDir);
-        loadRules();
     }
 
-    // ------------------------------------------------------------------ 规则存取
-
-    private void loadRules() {
-        JsonObject root =
-                com.ccnrcom.rp.data.ConfigStore.load("experience_rules.json").orElse(null);
-        if (root == null || !root.has("rules") || !root.get("rules").isJsonArray()) {
-            // 缺失/损坏：写默认规则（贴近 v2 默认体验：值班/击杀/阵亡）
-            List<ExperienceRule> defaults = ExperienceRule.DEFAULT_RULES;
-            com.ccnrcom.rp.data.ConfigStore.save("experience_rules.json", ExperienceRule.toJson(defaults));
-            LOGGER.warn("[CCNR-RP] 经验规则缺失/损坏，已写入默认规则（{} 条）", defaults.size());
-            this.rules = defaults.stream().map(this::compile).toList();
-            return;
-        }
-        List<String> errors = new ArrayList<>();
-        List<ExperienceRule> loaded = ExperienceRule.readAll(root, errors);
-        List<ExperienceRule> ok = new ArrayList<>();
-        for (ExperienceRule r : loaded) {
-            List<String> errs = ExperienceRule.validate(r);
-            if (!errs.isEmpty()) {
-                errors.add("规则 " + r.id() + ": " + String.join("; ", errs));
-            } else {
-                ok.add(r);
-            }
-        }
-        for (String e : errors) {
-            LOGGER.error("[CCNR-RP] experience_rules.json: {}", e);
-        }
-        this.rules = ok.stream().map(this::compile).toList();
-        LOGGER.info("[CCNR-RP] 经验规则加载完成：{} 条生效，{} 条跳过", rules.size(), errors.size());
-    }
-
-    /** 热重载经验规则（配置档切换/管理器 CRUD 后调用）。 */
-    public void reload() {
-        loadRules();
-    }
-
-    private CompiledRule compile(ExperienceRule r) {
-        Expr cond =
-                (r.conditionExpr() == null || r.conditionExpr().isBlank()) ? null : ExprParser.parse(r.conditionExpr());
-        Expr value = ExprParser.parse(r.valueExpr());
-        Expr title = ExprParser.parse(r.titleExpr());
-        return new CompiledRule(r, cond, value, title);
-    }
-
-    /** 当前规则 JSON（管理面板展示）。 */
-    public JsonObject rulesPayload() {
-        return ExperienceRule.toJson(rules.stream().map(CompiledRule::rule).toList());
-    }
-
-    /** 规则 CRUD（管理面板 C2S 入口）：校验 → 落盘 → 热重载 → 广播；返回错误列表（空=成功）。 */
-    public List<String> applyRulesEdit(JsonObject payload) {
-        List<String> errors = new ArrayList<>();
-        String action = payload.has("action") ? payload.get("action").getAsString() : "";
-        try {
-            List<ExperienceRule> next =
-                    new ArrayList<>(rules.stream().map(CompiledRule::rule).toList());
-            switch (action) {
-                case "add", "update" -> {
-                    JsonObject ro = payload.has("rule") && payload.get("rule").isJsonObject()
-                            ? payload.getAsJsonObject("rule")
-                            : new JsonObject();
-                    ExperienceRule r = ExperienceRule.from(ro);
-                    List<String> errs = ExperienceRule.validate(r);
-                    if (!errs.isEmpty()) {
-                        return errs; // 校验失败：拒存，回显原因
-                    }
-                    boolean replaced = false;
-                    for (int i = 0; i < next.size(); i++) {
-                        if (next.get(i).id().equals(r.id())) {
-                            next.set(i, r);
-                            replaced = true;
-                            break;
-                        }
-                    }
-                    if (!replaced) {
-                        next.add(r);
-                    }
-                }
-                case "remove" -> {
-                    String id = payload.has("id") ? payload.get("id").getAsString() : "";
-                    next.removeIf(r -> r.id().equals(id));
-                }
-                case "toggle" -> {
-                    String id = payload.has("id") ? payload.get("id").getAsString() : "";
-                    for (int i = 0; i < next.size(); i++) {
-                        ExperienceRule r = next.get(i);
-                        if (r.id().equals(id)) {
-                            next.set(
-                                    i,
-                                    new ExperienceRule(
-                                            r.id(),
-                                            !r.enabled(),
-                                            r.eventId(),
-                                            r.conditionExpr(),
-                                            r.valueExpr(),
-                                            r.titleExpr()));
-                        }
-                    }
-                }
-                default -> errors.add("未知操作: " + action);
-            }
-            if (errors.isEmpty()) {
-                com.ccnrcom.rp.data.ConfigStore.save("experience_rules.json", ExperienceRule.toJson(next));
-                this.rules = next.stream().map(this::compile).toList();
-                broadcastRules();
-                LOGGER.info("[CCNR-RP] 经验规则已更新：{} 条生效", rules.size());
-            }
-        } catch (Exception e) {
-            errors.add(e.getMessage() == null ? "操作失败" : e.getMessage());
-        }
-        return errors;
-    }
-
-    private void broadcastRules() {
-        RpChannels.sendToAll(new RpPackets.RulesStateS2C(rulesPayload().toString()));
-    }
-
-    /** 管理面板规则编辑 C2S 处理（服务端权限二次校验）。 */
-    public static void onRuleEdit(ServerPlayer player, String payload) {
-        if (player == null || CCNRRPMod.experience == null) {
-            return;
-        }
-        if (!com.ccnrcom.rp.util.Permissions.canAdmin(player, com.ccnrcom.rp.util.Permissions.ADMIN_XP)) {
-            RpChannels.sendTo(player, new RpPackets.ErrorS2C("ccnr_rp.command.no_permission"));
-            return;
-        }
-        JsonObject req = JsonUtil.GSON.fromJson(payload, JsonObject.class);
-        List<String> errors = CCNRRPMod.experience.applyRulesEdit(req == null ? new JsonObject() : req);
-        if (errors.isEmpty()) {
-            RpChannels.sendTo(player, new RpPackets.ErrorS2C("ccnr_rp.xp.rules.saved"));
-        } else {
-            for (String e : errors) {
-                RpChannels.sendTo(player, new RpPackets.ErrorS2C("ccnr_rp.xp.rules.error", e));
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------ 事件广播
-
-    /** 每 60 秒对每个 ALIVE 用户发布 character_alive（参数含本回合累计存活秒数）。 */
-    private void emitAliveEvents() {
-        UserService users = CCNRRPMod.users;
-        if (users == null) {
-            return;
-        }
-        boolean any = false;
-        for (String uuid : users.uuids()) {
-            if (users.status(uuid) == CharacterStatus.ALIVE) {
-                Map<String, Object> params = new LinkedHashMap<>();
-                params.put("uuid", uuid);
-                params.put("playerName", playerName(uuid));
-                params.put("professionId", str(users.professionId(uuid)));
-                params.put("factionId", str(users.factionId(uuid)));
-                params.put("aliveSeconds", users.dutySeconds(uuid));
-                params.put("intervalSeconds", ALIVE_INTERVAL_SECONDS);
-                if (applyEvent("character_alive", params, uuid)) {
-                    any = true;
-                }
-            }
-        }
-        if (any) {
-            users.save();
-        }
-    }
-
-    /** character_kill：玩家击杀任意生物 → 击杀者（StatusManager.onLivingDeath 调用）。 */
-    public void emitKill(String killerUuid, ServerPlayer killer, LivingEntity victim) {
+    /** 上报玩家击杀事件。 */
+    public void reportKill(String killerUuid, ServerPlayer killer, LivingEntity victim) {
         UserService users = CCNRRPMod.users;
         if (users == null || killerUuid == null || victim == null) {
             return;
@@ -256,9 +69,6 @@ public final class ExperienceService {
                         CCNRRPMod.factions == null ? null : CCNRRPMod.factions.graph(),
                         str(users.factionId(killerUuid)),
                         victimFaction));
-        if (applyEvent("character_kill", params, killerUuid)) {
-            users.save();
-        }
         DataReports.event(
                 com.ccnrcom.rp.sync.EventKinds.CHARACTER_KILL,
                 params.get("playerName") + " 击杀了 " + params.get("victimName"),
@@ -277,8 +87,8 @@ public final class ExperienceService {
         }
     }
 
-    /** character_death：角色死亡/掉线判死，结算开始前赋予死者（StatusManager 调用）。 */
-    public void emitDeath(String uuid, String reason) {
+    /** 上报角色死亡或掉线判死。 */
+    public void reportDeath(String uuid, String reason) {
         UserService users = CCNRRPMod.users;
         if (users == null || uuid == null) {
             return;
@@ -289,9 +99,6 @@ public final class ExperienceService {
         params.put("professionId", str(users.professionId(uuid)));
         params.put("factionId", str(users.factionId(uuid)));
         params.put("reason", reason == null ? "" : reason);
-        if (applyEvent("character_death", params, uuid)) {
-            users.save();
-        }
         DataReports.event(
                 com.ccnrcom.rp.sync.EventKinds.CHARACTER_DEATH,
                 params.get("playerName") + " 阵亡（" + params.get("reason") + "）",
@@ -310,7 +117,7 @@ public final class ExperienceService {
         if (!users.hasProfile(playerUuid)) {
             return "ccnr_rp.error.player_not_found";
         }
-        String ruleId = "manual:" + title; // 同标题合并；与规则条目（规则 id 前缀不同）不冲突
+        String ruleId = "manual:" + title;
         List<XpChange> list = XpChangeList.add(users.pendingXp(playerUuid), ruleId, title, value);
         users.setPendingXp(playerUuid, list);
         users.save();
@@ -318,49 +125,7 @@ public final class ExperienceService {
         return "";
     }
 
-    /** 规则引擎核心：订阅匹配规则 → 判断 → 求值 → 并入列表；返回是否有变化（不落盘，由调用方决定）。 */
-    private boolean applyEvent(String eventId, Map<String, Object> params, String targetUuid) {
-        UserService users = CCNRRPMod.users;
-        if (users == null || targetUuid == null) {
-            return false;
-        }
-        List<XpChange> list = new ArrayList<>(users.pendingXp(targetUuid));
-        boolean changed = false;
-        for (CompiledRule c : rules) {
-            ExperienceRule r = c.rule();
-            if (!r.enabled() || !r.eventId().equals(eventId)) {
-                continue;
-            }
-            try {
-                if (c.condition() != null && !ExprEvaluator.evalBool(c.condition(), params)) {
-                    continue; // 判断不满足：本条规则本次跳过
-                }
-                double v = ExprEvaluator.evalNum(c.value(), params);
-                String title = ExprEvaluator.evalString(c.title(), params);
-                list = XpChangeList.add(list, r.id(), title, Math.round(v));
-                changed = true;
-            } catch (ExprException e) {
-                warnLimited(r.id(), e);
-            }
-        }
-        if (changed) {
-            users.setPendingXp(targetUuid, list);
-            pushXpList(targetUuid);
-        }
-        return changed;
-    }
-
-    /** 限频告警：同一条规则 60 秒内最多刷一次。 */
-    private void warnLimited(String ruleId, ExprException e) {
-        long now = System.currentTimeMillis();
-        if (now - warnAt.getOrDefault(ruleId, 0L) > 60_000L) {
-            warnAt.put(ruleId, now);
-            LOGGER.warn("[CCNR-RP] 经验规则 {} 求值失败（跳过本次）: {}", ruleId, e.getMessage());
-        }
-    }
-
-    // ------------------------------------------------------------------ 值班与 alive 事件
-
+    /** 每秒累计在场时长，不改变账号经验或待结算明细。 */
     @SubscribeEvent
     public void onServerTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || CCNRRPMod.users == null) {
@@ -376,10 +141,6 @@ public final class ExperienceService {
             if (users.status(uuid) == CharacterStatus.ALIVE) {
                 users.setXpDuty(uuid, users.userXp(uuid), users.dutySeconds(uuid) + 1);
             }
-        }
-        if (++aliveEmitCounter >= ALIVE_INTERVAL_SECONDS) {
-            aliveEmitCounter = 0;
-            emitAliveEvents();
         }
     }
 
@@ -556,12 +317,8 @@ public final class ExperienceService {
     // ------------------------------------------------------------------ 疏散结算（EVACUATE）
 
     /**
-     * 疏散结算（序列步骤 {@code EVACUATE} / 命令 {@code /rp evac}）：对**当前在场（ALIVE）**的用户，
-     * 追加一条疏散分 → 立即结算（整份列表求和，<b>其他分数照算</b>）→ 强制转观察者。
-     *
-     * <p>刻意走**非死亡路径**：不广播 {@code character_death}、不落遗体，因此不产生阵亡扣分
-     * （{@code death_penalty} 只在 {@link #emitDeath} 时触发，见 docs/06 §6）；观察者/已死亡用户不在
-     * 作用范围内——他们本回合的分数已在死亡当时结算过，不应再拿一次疏散分。
+     * /rp evac 为当前在场的用户追加疏散分，结算全部待结算条目后转为观察者。
+     * 已退场的用户不参与疏散。
      *
      * <p>单个用户异常隔离，不阻塞整批（与 {@link #settleAll} 同一纪律）。
      *
@@ -661,7 +418,7 @@ public final class ExperienceService {
         return s == null ? "" : s;
     }
 
-    /** 实体类型短名（去掉命名空间，如 zombie），供规则比较 victimType。 */
+    /** 上报数据中的实体类型短名。 */
     private static String victimType(LivingEntity victim) {
         try {
             return victim.getType().builtInRegistryHolder().key().location().getPath();

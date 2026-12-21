@@ -10,12 +10,15 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.network.chat.Component;
 
-/**
- * 终端按钮（扁平化 + 发光边框，对齐前端按钮风格）：
- * primary=白底黑字（主操作，反白）/ secondary=暗底灰边白字（次级）/ danger=红边框红字（危险操作）。
- * 选中状态（白底黑字）由列表绘制承担，按钮本身不承载选中态。
- */
+/** 共享按钮。鼠标悬停改变填充，键盘聚焦增加外框。 */
 public final class RpButton extends Button {
+    private boolean square;
+
+    public RpButton square() {
+        square = true;
+        return this;
+    }
+
     private final int fill;
     private final int fillHover;
     private final int border;
@@ -45,7 +48,7 @@ public final class RpButton extends Button {
         this.fgHover = fgHover;
     }
 
-    /** 主操作：白底黑字（反白，对齐前端主按钮）。 */
+    /** 主操作：深底白字。 */
     public static RpButton primary(int x, int y, int w, int h, Component label, OnPress onPress) {
         return new RpButton(
                 x,
@@ -59,10 +62,10 @@ public final class RpButton extends Button {
                 RpTheme.CYAN,
                 RpTheme.ACCENT_HOVER,
                 RpTheme.ACCENT_TEXT,
-                RpTheme.BLACK);
+                RpTheme.ACCENT_TEXT);
     }
 
-    /** 次级：暗底灰边白字。 */
+    /** 次级：浅底灰边深字。 */
     public static RpButton secondary(int x, int y, int w, int h, Component label, OnPress onPress) {
         return new RpButton(
                 x,
@@ -93,7 +96,7 @@ public final class RpButton extends Button {
                 RpTheme.RED_DIM,
                 RpTheme.RED,
                 RpTheme.RED_LINE,
-                RpTheme.TEXT_PRIMARY);
+                RpTheme.ACCENT_TEXT);
     }
 
     /** 弹窗内静态绘制按钮（非 widget，交给父屏手动命中）。 */
@@ -101,48 +104,41 @@ public final class RpButton extends Button {
         draw(g, x1, y1, x2, y2, label, border, primary, false);
     }
 
-    /**
-     * 弹窗内静态绘制按钮（带悬停）：悬停时描边提到亮灰，与 widget 版 {@link #secondary} 表现一致。
-     * primary=白底反白（文字必须用 ACCENT_TEXT，否则白底白字不可读）。
-     */
     public static void draw(
             GuiGraphics g, int x1, int y1, int x2, int y2, String label, int border, boolean primary, boolean hovered) {
-        int edge = hovered && !primary ? RpTheme.PANEL_BORDER_BRIGHT : border;
-        RpRoundRect.outlined(g, x1, y1, x2, y2, 6f, edge, primary ? RpTheme.ACCENT_FILL : RpTheme.SURFACE_CONTROL);
-        Font f2 = Minecraft.getInstance().font;
-        int tw = f2.width(label);
-        g.drawString(
-                f2,
-                label,
-                x1 + (x2 - x1 - tw) / 2,
-                y1 + (y2 - y1 - 8) / 2,
-                primary ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_PRIMARY,
-                true);
+        int edge = primary || hovered ? RpTheme.GOLD : border;
+        int bg = primary
+                ? (hovered ? RpTheme.ACCENT_FILL_HOVER : RpTheme.ACCENT_FILL)
+                : (hovered ? RpTheme.SURFACE_CONTROL_HOVER : RpTheme.SURFACE_CONTROL);
+        RpRoundRect.outlined(g, x1, y1, x2, y2, 4f, edge, bg);
+        caption(g, x1, y1, x2 - x1, y2 - y1, label, primary ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_PRIMARY);
+    }
+
+    private static void caption(GuiGraphics g, int x, int y, int w, int h, String text, int color) {
+        Font font = Minecraft.getInstance().font;
+        String label = RpTheme.clip(font, text, Math.max(1, w - 8));
+        int width = font.width(label);
+        if (width <= w) g.drawString(font, label, x + (w - width) / 2, y + (h - font.lineHeight + 1) / 2, color, false);
     }
 
     @Override
     public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        int f = isHovered() ? fillHover : fill;
-        int b = isHovered() ? borderHover : border;
-        RpRoundRect.outlined(g, getX(), getY(), getX() + getWidth(), getY() + getHeight(), 6f, b, f);
-        // 发光内晕
-        if (isHovered()) {
-            RpRoundRect.fill(
+        int x = getX(), y = getY(), w = getWidth(), h = getHeight();
+        boolean hot = active && isHoveredOrFocused();
+        int bg = active ? (hot ? fillHover : fill) : RpTheme.SURFACE_CARD_DIM;
+        int edge = active ? (hot ? borderHover : border) : RpTheme.BORDER_DIM;
+        if (active && isFocused()) {
+            RpRoundRect.outlined(
                     g,
-                    getX() + 2,
-                    getY() + 2,
-                    getX() + getWidth() - 2,
-                    getY() + getHeight() - 2,
-                    5f,
-                    RpTheme.alphaBlend(b, 0x26));
+                    x - 2,
+                    y - 2,
+                    x + w + 2,
+                    y + h + 2,
+                    square ? 0f : 6f,
+                    RpTheme.TEXT_PRIMARY,
+                    RpTheme.SURFACE_INSET);
         }
-        int color = active ? (isHovered() ? fgHover : fg) : RpTheme.TEXT_DISABLED;
-        Font f2 = Minecraft.getInstance().font;
-        // 标签按像素裁剪到按钮内：按钮行会随按钮数变窄（例如职业页签从 4 个变 5 个），
-        // 不裁剪就会把文字画到按钮外面去（与文档/提示行同一类"出框"问题）。
-        // 共享裁剪入口：RpTheme.clip（docs/14 §2.1）。
-        String label = RpTheme.clip(f2, getMessage().getString(), Math.max(8, getWidth() - 6));
-        int tw = f2.width(label);
-        g.drawString(f2, label, getX() + (getWidth() - tw) / 2, getY() + (getHeight() - 8) / 2, color, true);
+        RpRoundRect.outlined(g, x, y, x + w, y + h, square ? 0f : 4f, edge, bg);
+        caption(g, x, y, w, h, getMessage().getString(), active ? (hot ? fgHover : fg) : RpTheme.TEXT_DISABLED);
     }
 }

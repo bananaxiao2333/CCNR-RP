@@ -10,8 +10,17 @@ import com.ccnrcom.rp.experience.XpChangeList.XpChange;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** 经验变化列表：同规则合并（数值相加/标题取后来者）、顺序、负值、求和。 */
+/** 经验变化列表：同标识合并（数值相加/标题取后来者）、顺序、负值、求和。 */
 class XpChangeListTest {
+
+    @Test
+    void manualAdjustmentsKeepLegacyEntriesWithSameTitle() {
+        XpChange legacy = new XpChange("alive_duty", "值班", 12);
+        List<XpChange> pending = XpChangeList.add(List.of(legacy), "manual:值班", "值班", 5);
+        pending = XpChangeList.add(pending, "manual:值班", "值班", -8);
+        assertEquals(List.of(legacy, new XpChange("manual:值班", "值班", -3)), pending);
+        assertEquals(9, XpChangeList.sum(pending));
+    }
 
     @Test
     void sameRuleMergesWithLaterTitle() {

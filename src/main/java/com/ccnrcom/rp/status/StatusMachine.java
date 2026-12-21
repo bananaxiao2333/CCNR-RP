@@ -11,10 +11,10 @@ import java.util.Optional;
  *
  * <p>合法迁移：
  * <ul>
- *   <li>OBSERVING → ALIVE：部署（自刷新 / 复活波 / 招募接受）</li>
+ *   <li>OBSERVING → ALIVE：部署（自部署）</li>
  *   <li>ALIVE → DEAD：死亡事件 / 掉线判死（含踢出与断连）</li>
  *   <li>ALIVE → OBSERVING：玩家主动下班（切换观察）</li>
- *   <li>DEAD → ALIVE：复活（复活波 / 招募部署，需冷却结束）</li>
+ *   <li>DEAD → ALIVE：复活（需冷却结束）</li>
  * </ul>
  * 同状态迁移视为成功（幂等）；其他迁移拒绝并返回原因。冷却为派生状态（由 cooldownUntil 判定），不在此模型内。
  */
@@ -41,13 +41,5 @@ public final class StatusMachine {
     /** 部署资格：仅观察状态且职位允许自部署。 */
     public static boolean selfDeployable(CharacterStatus status, boolean professionSelfDeploy) {
         return status == CharacterStatus.OBSERVING && professionSelfDeploy;
-    }
-
-    /**
-     * 复活波/招募资格：阴间（DEAD，冷却结束由选人层过滤）优先；
-     * 阳间池仅接受非自部署类型的观察者（自部署类型走自刷通道）。
-     */
-    public static boolean waveEligible(CharacterStatus status, boolean professionSelfDeploy) {
-        return status == CharacterStatus.DEAD || status == CharacterStatus.OBSERVING && !professionSelfDeploy;
     }
 }

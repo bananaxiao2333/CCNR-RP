@@ -26,11 +26,7 @@ class ProfileDataFlowTest {
         p.addProperty("profile", "设施内最高权限：封锁区域、部署QDF/QSA、降职决议（样板职业）。");
         p.addProperty("cmdcamScene", "");
         p.addProperty("radioDisabled", false);
-        JsonObject loadout = new JsonObject();
-        loadout.add("inventory", new JsonArray());
-        loadout.add("armor", new JsonArray());
-        loadout.add("offhand", new JsonObject());
-        p.add("loadout", loadout);
+        p.add("armory", new JsonArray());
         pa.add(p);
         root.add("professions", pa);
         root.addProperty("admin", false);

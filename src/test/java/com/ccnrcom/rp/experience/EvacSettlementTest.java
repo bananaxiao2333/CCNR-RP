@@ -31,7 +31,7 @@ class EvacSettlementTest {
         assertEquals(12 + 25 + 200, XpChangeList.sum(out));
     }
 
-    /** 不扣死亡分：疏散不向列表注入任何负分条目（阵亡扣分只在 character_death 时产生）。 */
+    /** 正分疏散仅添加指定的记分条目。 */
     @Test
     void evacInjectsNoNegativeEntry() {
         List<XpChange> out = EvacSettlement.apply(List.of(), "疏散", 200);

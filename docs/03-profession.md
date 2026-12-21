@@ -1,46 +1,64 @@
-# P2 人物刷新配置（docs/03）
+# P2 职业与武器库（2.29.0）
 
-## 1. 需求
-管理员用命令把**自己的背包/装备（含 NBT）保存**为配置；职业挂在阵营之下；
-部署角色（P8）时按配置发放装备。
+职业归属阵营，每个职业有独立的武器库 `armory`。部署时只发放玩家为该职业选中的条目。**未选择、清空选择或职业没有上架物品时，均为空装部署。** 部署仍会重置背包，玩家身上的物品不会自动带入下一次部署。
 
-## 2. 数据模型
-- `ProfessionDefinition {id, name, factionId, selfDeploy:boolean, unlockLevel:int, loadout, spawn?}`
-  - `spawn`（可选，2.16.0 起）：职业部署点/复活点，结构与阵营 spawn 一致：
-    `{"rule": "SPREAD"|"SINGLE", "points": [{"x":..,"y":..,"z":..,"dim":"minecraft:overworld"}]}`；
-    未配置 → 部署落位回退阵营部署点/世界复活点（优先级：**职业部署点 > 阵营部署点 > wave deployAt > 世界复活点**）。
-- `Loadout {inventory: SlotItem[], armor: SlotItem[], offhand: SlotItem}`
-- `SlotItem {slot:int, item:ResourceLocation, count:int, nbt:base64}`（nbt = NbtIo 字节 base64 化的 CompoundTag，
-  含任意内容：附魔、组件、自定义键）。槽位为 MC 背包索引：0-35 背包、36 鞋/37 裤/38 胸甲/39 头盔、40 副手。
+## 1. 升级与迁移
 
-## 3. 配置位置
-`config/ccnr_rp/factions.json` 的 `"professions": [...]` 段（职业挂在阵营下，与阵营同文件、同重载）。
+客户端和服务端一起升级到 2.29.0（`ccnr_rp:main` 协议 3）。升级前备份当前使用的阵营配置或数据库配置档。
+
+- 已有武器库保留原有物品、数量、槽位和 NBT。给条目补分类时只需设置 `category`，保留原 `id` 和其他字段。
+- 旧职业字段 `loadout` 不再读取或发放。若某职业只有旧配置，请在该职业的武器库里逐件上架要保留的物品。先验证武器库，再清理备份之外的旧字段。
+- 职业命令保留 `/rp profession list` 和 `/rp profession create <id> <factionId> <true|false> [显示名]`。物品录入在游戏内操作。
+
+## 2. 管理员上架
+
+1. 主手拿好要发放的整组物品。检查数量、附魔和模组数据，例如枪械型号、配件和弹药状态。
+2. 按 `K`，进入「管理 → 职业」，选择已有职业，点击职业编号旁的「武器库」。
+3. 选择录入类别，填写槽位和可选的显示名称。顶部选择具体分类会同步切换录入类别，也可以用底部类别按钮切换。
+4. 点「从主手录入」。服务器从管理员主手读取物品栈，保留物品类型、数量与 NBT。录入后检查目标职业和分类。删除条目需再次确认。
+
+| 槽位 | 发放位置 |
+| --- | --- |
+| 0–8 | 快捷栏第 1–9 格 |
+| 9–35 | 背包主区域 |
+| 36、37、38、39 | 靴子、护腿、胸甲、头盔，物品需与护甲位置匹配 |
+| 40 | 副手 |
+
+**分类决定在哪里找，槽位决定能否同时带走。** 同一职业允许多件候选物品使用相同槽位。要让玩家同时携带弓和箭，请给它们分配不同槽位。
+
+## 3. 玩家选择与服务端校验
+
+按 `K`，从左到右选择阵营、职业和武器库条目。按全部（`all`）、武器（`weapon`）、护甲（`armor`）、补给（`supply`）或工具（`tool`）筛选。同一职业切换筛选时保留选择。再点已选物品可取消，选择另一件同槽位物品会替换原选择，即便两件物品属于不同分类。「清空选择」取消当前职业全部选择，包括筛选后看不到的条目。
+
+客户端只提交所选条目编号。服务器按目标职业的当前 `armory` 核对编号和槽位，拒绝不存在、重复或槽位冲突的选择。若管理员刚删除了条目，重新打开终端并选择仍在架的物品。物品、数量和 NBT 均以服务器配置为准。未提交选择的部署路径也没有额外的出生装备。
+
+## 4. 配置示例
+
+文件模式下，职业位于 `config/ccnr_rp/factions.json` 的 `professions` 数组。以下是一个职业对象示例，引用的 `admin_hq` 阵营需已存在。时钟和指南针二选一，面包可以同时带走。`all` 仅用于筛选，上架时选用四个具体类别之一。
+
 ```json
-"professions": [
-  {"id": "qdf_guard", "name": "QDF队员", "factionId": "qdf", "selfDeploy": false,
-   "loadout": {
-     "inventory": [{"slot": 0, "item": "minecraft:iron_sword", "count": 1, "nbt": "H4sIAA..."}],
-     "armor": [
-       {"slot": 36, "item": "minecraft:leather_boots", "count": 1, "nbt": null},
-       {"slot": 39, "item": "minecraft:iron_helmet", "count": 1, "nbt": null}
-     ],
-     "offhand": {"slot": 40, "item": "minecraft:shield", "count": 1, "nbt": null}
-   }
-  }
-]
+{
+  "id": "hq_ceo",
+  "name": "行政主管",
+  "factionId": "admin_hq",
+  "selfDeploy": true,
+  "unlockLevel": 0,
+  "armory": [
+    {"id": "hq_ceo_clock", "name": "时钟", "category": "tool", "slot": 0, "item": "minecraft:clock", "count": 1},
+    {"id": "hq_ceo_compass", "name": "指南针", "category": "tool", "slot": 0, "item": "minecraft:compass", "count": 1},
+    {"id": "hq_ceo_bread", "name": "面包", "category": "supply", "slot": 1, "item": "minecraft:bread", "count": 4}
+  ]
+}
 ```
 
-## 4. 命令（OP≥2 或 ccnnrp.admin.profession）
-- `/rp profession save <id> [--hotbar|--full]`：把执行者背包/护甲/副手保存到该职业（每槽全覆盖；--full 含全背包，默认 --hotbar）。
-- `/rp profession list`；`/rp profession load <id>`（调试：给自己套用，验证 roundtrip）。
+条目 `id` 在职业内唯一。需要 `nbt` 的物品宜从主手录入，避免手写时丢失数据。更新武器库时仅替换 `armory`，保留职业介绍、音乐、属性、无线电和部署点等字段。
 
-## 5. WBS 小任务
-1. ProfessionDefinition + Loadout 模型；2. `ItemStackCodec`：ItemStack ↔ base64 NBT JSON（含槽位语义）；
-3. 命令 save/list/load + `LoadoutManager.apply(player, loadout)`；4. 校验器（未知阵营、缺字段、非法槽位 → 文件:行号）；
-5. 单测（roundtrip 含自定义 NBT、失败路径、--hotbar/--full 差异）。
+职业可配置 `spawn`，结构与阵营部署点相同。落位顺序为职业部署点、阵营部署点、波次 `deployAt`、世界复活点。详见[部署链路](09-spawn.md)。
 
-## 6. 验收标准
-1. roundtrip 单测：附魔+自定义 NBT 的剑 save→load 后与原始 ItemStack bit 级一致（NBT 深度相等）。
-2. 校验器：未知 factionId 报错且不写盘；缺失 `selfDeploy` 视为 false 并 WARN。
-3. `/rp profession save qdf_guard` 后 `list` 可见且 `load` 还原一致（dev 环境演练）。
-4. 单测 + spotlessCheck + clean build 全绿；LangFileTest 通过。
+## 5. 验收清单
+
+1. 上架带附魔或自定义 NBT 的物品，部署后核对物品、数量、槽位与 NBT。切换职业，确认另一职业没有获得该条目。
+2. 选择时钟，再选指南针，切到补给并选面包。部署后快捷栏第 1 格应为指南针，第 2 格应为面包。
+3. 将不同类别的两件物品分到同一槽位，跨分类选择后应只发最后一件。清空选择后部署应为空装。
+4. 在测试配置中仅保留旧职业装备字段，确认不会发放。再测试条目失效、重复编号和重复槽位，确认服务器拒绝无效选择。
+5. 重启后检查已上架物品、分类、NBT 和职业其他字段是否保持不变。

@@ -3,98 +3,187 @@
   "factions": [
     {
       "id": "admin_hq",
-      "name": "行政总部",
-      "color": "#FFC84C",
-      "description": "量子科学公司最高管理层（样板阵营）",
-      "icon": "shield",
+      "name": "行政团队",
+      "color": "#F0F0F0",
+      "description": "负责设施管理和跨部门协调。",
+      "icon": "mono_admin",
       "tier": 1
     },
     {
-      "id": "madison",
-      "name": "麦迪逊研究所",
-      "color": "#00BCD4",
-      "description": "暗物质反应堆研发与设施内技术运行（样板阵营）",
-      "icon": "claw",
-      "tier": 1
+      "id": "operations",
+      "name": "操作部门",
+      "color": "#F0F0F0",
+      "description": "负责控制室值班与设施运行。",
+      "icon": "mono_nuclear",
+      "tier": 2
+    },
+    {
+      "id": "information",
+      "name": "信息部门",
+      "color": "#F0F0F0",
+      "description": "负责信息系统、通信和档案。",
+      "icon": "mono_nuclear",
+      "tier": 2
+    },
+    {
+      "id": "engineering",
+      "name": "工程部门",
+      "color": "#F0F0F0",
+      "description": "负责设备检修与工程维护。",
+      "icon": "mono_nuclear",
+      "tier": 2
     },
     {
       "id": "qdf",
-      "name": "QDF司令部",
-      "color": "#4CAF50",
-      "description": "设施保全与武装力量指挥（样板阵营）",
-      "icon": "cross",
+      "name": "安全部门",
+      "color": "#F0F0F0",
+      "description": "负责设施巡逻和人员安全。",
+      "icon": "mono_qdf",
+      "tier": 2
+    },
+    {
+      "id": "raiders",
+      "name": "突袭者",
+      "color": "#F0F0F0",
+      "description": "独立行动的外部阵营。",
+      "icon": "mono_brial",
       "tier": 2
     }
   ],
   "groups": [
     {
       "id": "core_depts",
+      "name": "设施部门",
       "memberIds": [
         "admin_hq",
-        "madison"
+        "operations",
+        "information",
+        "engineering",
+        "qdf"
       ]
     }
   ],
   "relations": [
     {
-      "from": "qdf",
-      "to": "core_depts",
+      "from": "admin_hq",
+      "to": "operations",
+      "type": "friendly"
+    },
+    {
+      "from": "admin_hq",
+      "to": "information",
+      "type": "friendly"
+    },
+    {
+      "from": "admin_hq",
+      "to": "engineering",
       "type": "friendly"
     },
     {
       "from": "admin_hq",
       "to": "qdf",
       "type": "friendly"
+    },
+    {
+      "from": "admin_hq",
+      "to": "raiders",
+      "type": "hostile"
+    },
+    {
+      "from": "operations",
+      "to": "information",
+      "type": "friendly"
+    },
+    {
+      "from": "operations",
+      "to": "engineering",
+      "type": "friendly"
+    },
+    {
+      "from": "operations",
+      "to": "qdf",
+      "type": "friendly"
+    },
+    {
+      "from": "operations",
+      "to": "raiders",
+      "type": "hostile"
+    },
+    {
+      "from": "information",
+      "to": "engineering",
+      "type": "friendly"
+    },
+    {
+      "from": "information",
+      "to": "qdf",
+      "type": "friendly"
+    },
+    {
+      "from": "information",
+      "to": "raiders",
+      "type": "hostile"
+    },
+    {
+      "from": "engineering",
+      "to": "qdf",
+      "type": "friendly"
+    },
+    {
+      "from": "engineering",
+      "to": "raiders",
+      "type": "hostile"
+    },
+    {
+      "from": "qdf",
+      "to": "raiders",
+      "type": "hostile"
     }
   ],
   "professions": [
     {
       "id": "hq_ceo",
-      "name": "量子科学CEO",
+      "name": "设施总监",
       "factionId": "admin_hq",
-      "selfDeploy": false,
-      "loadout": {
-        "inventory": [],
-        "armor": [],
-        "offhand": {}
-      },
-      "profile": "设施内最高权限：封锁区域、部署QDF/QSA、降职决议（样板职业）。"
-    },
-    {
-      "id": "m3_senior_researcher",
-      "name": "高级研究员",
-      "factionId": "madison",
       "selfDeploy": true,
-      "loadout": {
-        "inventory": [],
-        "armor": [],
-        "offhand": {}
-      },
-      "profile": "研发区、实验区、数据室；数据调阅、实验方案设计（样板职业）。"
-    },
-    {
-      "id": "s3_special",
-      "name": "QDF高级特工",
-      "factionId": "qdf",
-      "selfDeploy": true,
-      "loadout": {
-        "inventory": [],
-        "armor": [],
-        "offhand": {}
-      },
-      "profile": "可进入任务范围内区域；QDF标准装备（样板职业）。"
-    },
-    {
-      "id": "s4_guard",
-      "name": "QDF队员",
-      "factionId": "qdf",
-      "selfDeploy": false,
-      "loadout": {
-        "inventory": [],
-        "armor": [],
-        "offhand": {}
-      },
-      "profile": "可进入任务范围内区域；QDF标准装备（样板职业）。"
+      "profile": "这个设施里没有人能审判我",
+      "armory": [
+        {
+          "id": "hq_ceo_clock",
+          "name": "时钟",
+          "slot": 0,
+          "item": "minecraft:clock",
+          "count": 1
+        },
+        {
+          "id": "hq_ceo_compass",
+          "name": "指南针",
+          "slot": 0,
+          "item": "minecraft:compass",
+          "count": 1
+        },
+        {
+          "id": "hq_ceo_bread",
+          "name": "面包",
+          "slot": 1,
+          "item": "minecraft:bread",
+          "count": 4
+        },
+        {
+          "id": "hq_ceo_baked_potato",
+          "name": "烤马铃薯",
+          "slot": 1,
+          "item": "minecraft:baked_potato",
+          "count": 4
+        },
+        {
+          "id": "hq_ceo_shield",
+          "name": "盾牌",
+          "slot": 40,
+          "item": "minecraft:shield",
+          "count": 1
+        }
+      ]
     }
   ]
 }

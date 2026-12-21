@@ -113,8 +113,13 @@ public final class RpIcons {
         }
     }
 
-    /** 机构徽章：环(等级色) + 盘 + 图形 + 右下等级刻度。selected=红色警戒态。 */
+    /** 机构徽章：环(等级色) + 盘 + 图形 + 右下等级刻度。选中状态由所在行表达。 */
     public static void badge(GuiGraphics g, int cx, int cy, int r, String icon, int tier, boolean selected) {
+        MonoBadge mono = MonoBadge.of(icon);
+        if (mono != null) {
+            mono.draw(g, cx, cy, r, 255, -1);
+            return;
+        }
         int ring = selected ? RpTheme.RED_LINE : RpTheme.tierColor(tier);
         ring(g, cx, cy, r, ring, RpTheme.BADGE_DISC);
         polygon(g, cx, cy, r - 1, icon, selected ? RpTheme.CYAN : ring, RpTheme.BADGE_PUNCH);
@@ -135,7 +140,10 @@ public final class RpIcons {
                     ? faction.get("icon").getAsString()
                     : "";
         }
-        factionBadge(g, cx, cy, r, icon, tier, selected);
+        String id = faction != null && faction.has("id") && faction.get("id").isJsonPrimitive()
+                ? faction.get("id").getAsString()
+                : "";
+        factionBadge(g, cx, cy, r, MonoBadge.resolve(id, icon), tier, selected);
     }
 
     /** 阵营徽章（底层）：icon 空→hex；tier 钳制 1..3。 */
@@ -148,6 +156,15 @@ public final class RpIcons {
 
     /** 大号阵营徽章（入场电影）：外晕 + 等级色环 + 全息同心环 + 大图形 + 刻度。alpha 0..255。 */
     public static void bigBadge(GuiGraphics g, int cx, int cy, int r, String icon, int tier, int alpha) {
+        bigBadge(g, cx, cy, r, icon, tier, alpha, -1);
+    }
+
+    static void bigBadge(GuiGraphics g, int cx, int cy, int r, String icon, int tier, int alpha, long elapsedMs) {
+        MonoBadge mono = MonoBadge.of(icon);
+        if (mono != null) {
+            mono.draw(g, cx, cy, r, alpha, elapsedMs);
+            return;
+        }
         int ring = RpTheme.tierColor(tier);
         circle(g, cx, cy, r + 3, RpTheme.alphaBlend(ring, alpha * 2 / 5));
         circle(g, cx, cy, r + 1, RpTheme.alphaBlend(ring, alpha));
@@ -177,9 +194,14 @@ public final class RpIcons {
      *
      * <p>给"半遮挡角标"类用法（对局状态卡片左下角、事件卡片左下角）：调用方自行
      * {@code enableScissor} 裁到卡片矩形，于是伸出卡片的那一半自然被裁掉。
-     * 与 {@link #badge}/{@link #bigBadge} 的区别是它不画盘与环——那些在裁剪下会变成脏边。
+     * 与 {@link #badge}/{@link #bigBadge} 的区别是它不画盘与环，那些在裁剪下会变成脏边。
      */
     public static void icon(GuiGraphics g, int cx, int cy, int r, String icon, int color) {
+        MonoBadge mono = MonoBadge.of(icon);
+        if (mono != null) {
+            mono.draw(g, cx, cy, r, color >>> 24, -1);
+            return;
+        }
         polygon(g, cx, cy, r, icon, color, RpTheme.BADGE_PUNCH);
     }
 

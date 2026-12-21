@@ -36,16 +36,8 @@ import net.minecraftforge.fml.loading.FMLPaths;
 /** /rp db：数据库后端状态、连通性、配置档切换、备份导出与本地迁移（管理命令）。 */
 final class DbCommand {
 
-    private static final List<String> CONFIG_KEYS = List.of(
-            "factions.json",
-            "settings.json",
-            "phases.json",
-            "events.json",
-            "spawn_waves.json",
-            "sequences.json",
-            "experience_rules.json",
-            "limits.json",
-            "animations.json");
+    private static final List<String> CONFIG_KEYS =
+            List.of("factions.json", "settings.json", "limits.json", "animations.json");
 
     private DbCommand() {}
 

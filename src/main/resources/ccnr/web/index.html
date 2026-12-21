@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="zh-CN" data-type="software">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<title>CCNR RP 权限管理</title>
+<script>
+'use strict';
+let token = location.hash.slice(1);
+if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+try {
+  if (token) sessionStorage.setItem('ccnr.rp.token', token);
+  else token = sessionStorage.getItem('ccnr.rp.token') || '';
+} catch { /* 禁止存储时，此页仍可使用链接中的令牌。 */ }
+</script>
+<style>
+:root{color-scheme:dark;--bg:#141414;--panel:#202020;--hover:#303030;--line:#555555;--ink:#f4f4f4;--muted:#bdbdbd;--gold:#e7c37d;--error:#ff9797;--gap:16px;--pad:clamp(16px,3vw,32px);accent-color:var(--gold);caret-color:var(--gold)}
+*{box-sizing:border-box;min-width:0;scrollbar-color:var(--line) var(--panel)}
+[hidden]{display:none!important}
+body{margin:0 auto;padding:var(--pad);max-width:1220px;background:var(--bg);color:var(--ink);font:15px/1.6 'Microsoft YaHei UI','PingFang SC',sans-serif;overflow-wrap:anywhere}
+::selection{background:var(--gold);color:var(--bg)}
+h1,h2,h3,p,fieldset{margin:0;padding:0;border:0}
+h1,h2,h3,legend{font-weight:600;text-wrap:balance}
+h1{font-size:clamp(20px,3vw,26px)}h2{font-size:21px}h3,legend{font-size:16px}
+p,small,.muted{color:var(--muted);font-size:14px;max-width:72ch}
+button,input:not([type=checkbox]),select,textarea{font:inherit;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:8px 12px;min-height:44px;width:100%}
+button{width:auto;cursor:pointer;transition:background-color .16s ease-out,border-color .16s ease-out}
+button:hover:not(:disabled),.check:hover{background:var(--hover);border-color:var(--muted)}
+button:active:not(:disabled){border-color:var(--gold)}
+button:disabled,:disabled,label:has(:disabled){color:var(--muted);cursor:default}
+button.primary,button.primary:hover:not(:disabled){background:var(--gold);color:var(--bg);border-color:var(--gold);font-weight:600}
+button.primary:hover:not(:disabled){border-color:var(--ink)}button.primary:active:not(:disabled){background:var(--ink)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+input::placeholder{color:var(--muted)}input[type=color]{cursor:pointer;padding:4px;width:64px;height:44px}textarea{resize:vertical}
+header,.row,footer,.item,.check{display:flex;align-items:center;gap:8px}
+header,.item{justify-content:space-between}.row,footer{flex-wrap:wrap}
+nav{display:flex;gap:clamp(8px,4vw,32px);margin-top:16px;border-bottom:1px solid var(--line)}
+nav button{border:0;border-bottom:3px solid var(--bg);border-radius:0;padding:8px 4px;color:var(--muted)}
+nav [aria-current]{border-color:var(--gold);color:var(--gold);font-weight:600}
+#status{padding:12px 0;min-height:48px;max-width:none}#status.error{color:var(--error)}
+main{display:grid;grid-template-columns:minmax(240px,28%) minmax(0,1fr);background:var(--panel);border:1px solid var(--line);border-radius:9px}
+aside{padding:var(--gap);border-right:1px solid var(--line)}
+#list{overflow:auto;max-height:65vh;margin-top:8px;padding:4px;display:grid;gap:4px}
+.item{background:var(--panel);border-color:var(--panel);text-align:left;width:100%}.item small{flex-shrink:0}
+.item[aria-current]{color:var(--gold);border-color:var(--gold);background:var(--bg)}
+.swatch{flex:none;width:18px;height:18px;border:1px solid var(--muted);border-radius:5px}
+#editor{padding:var(--pad);display:flex;flex-direction:column;gap:24px}
+.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:0 12px}
+.check{min-height:44px;cursor:pointer;border-radius:5px;padding:4px}.check input{width:18px;height:18px;flex:none;margin:0}
+.check:has(:checked){color:var(--gold)}.check small{display:block}
+label.field{display:grid;gap:4px;max-width:520px}.row>input[type=text]{flex:1}
+.group{display:grid;grid-template-columns:minmax(88px,20%) minmax(0,1fr);gap:8px;margin-top:8px}.group>p{padding-top:10px}
+#preview{text-align:center;padding:24px 8px;background:var(--bg);border-radius:5px;line-height:1.8;margin-top:8px;font-size:17px}
+#preview strong{font-size:20px;display:block}footer{margin-top:auto;padding-top:16px;border-top:1px solid var(--line)}
+@media(max-width:720px){main{grid-template-columns:minmax(0,1fr)}aside{border-right:0;border-bottom:1px solid var(--line)}#list{max-height:175px}.group{grid-template-columns:minmax(0,1fr);gap:0}.choices{grid-template-columns:repeat(auto-fit,minmax(min(100%,134px),1fr))}footer button{flex:auto}header button{flex:none}nav{justify-content:space-between}nav button{padding-inline:0}input,select,textarea{font-size:16px}}
+@media(prefers-reduced-motion:reduce){button{transition:none}}
+</style>
+</head>
+<body>
+<header><h1>CCNR RP 权限管理</h1><button id="refresh">刷新数据</button></header>
+<nav aria-label="管理项目"><button data-mode="player" aria-current="page">玩家权限</button><button data-mode="color">职业颜色</button><button data-mode="title">称号管理</button></nav>
+<p id="status" role="status" aria-live="polite">正在读取服务器数据…</p>
+<main hidden>
+  <aside><label class="field" id="filter">查找玩家<input type="search" id="search" placeholder="玩家名或完整 UUID" autocomplete="off"></label>
+    <button id="create" hidden>新增称号</button><div id="list"></div>
+  </aside>
+  <form id="editor" autocomplete="off"></form>
+</main>
+<noscript>请启用 JavaScript 后重新打开管理链接。</noscript>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const main = document.querySelector('main'), editor = $('editor'), list = $('list');
+const tabs = document.querySelectorAll('[data-mode]');
+const hex = /^#[0-9a-f]{6}$/i;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let state, mode = 'player', selected = '', dirty = false, busy = false;
+function node(tag, text, cls) {
+  const el = document.createElement(tag);
+  if (text != null) el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+}
+function button(text, click, cls) {
+  const el = node('button', text, cls);
+  el.type = 'button'; el.onclick = click;
+  return el;
+}
+function notice(text, error = false) {
+  $('status').textContent = text;
+  $('status').className = error ? 'error' : '';
+  if (error || busy) $('status').scrollIntoView({block:'nearest'});
+}
+function discard() { return !dirty || confirm('有尚未保存的更改，放弃这些更改并继续吗？'); }
+function records() { return mode === 'player' ? state.players : mode === 'color' ? state.roles : state.titles; }
+function key(item) { return mode === 'player' ? item.uuid.toLowerCase() : item.id; }
+function syncNotice() { notice(`已同步服务器数据，版本 ${state.revision}`); }
+async function request(payload) {
+  if (busy) return;
+  if (!token) return notice('缺少访问令牌，请从服务器重新获取管理链接。', true);
+  busy = true; main.inert = true; $('refresh').disabled = true;
+  tabs.forEach(tab => tab.disabled = true);
+  notice(payload ? '正在保存…' : '正在刷新数据…');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const headers = {Authorization: `Bearer ${token}`};
+    const options = {headers, cache:'no-store', redirect:'error', signal:controller.signal};
+    if (payload) {
+      headers['Content-Type'] = 'application/json';
+      options.method = 'POST'; options.body = JSON.stringify({revision:state.revision, ...payload});
+    }
+    const response = await fetch(payload ? '/api/save' : '/api/state', options);
+    const next = await response.json();
+    if (next.error || !response.ok) {
+      const help = [401,403].includes(response.status) ? '请重新获取管理链接。' : '请检查输入或刷新数据后重试。';
+      return notice(`${payload ? '保存失败' : '读取失败'}。${next.error || response.status} ${help}`, true);
+    }
+    if (!Number.isFinite(next.revision) || ![next.players,next.roles,next.titles].every(Array.isArray)) throw Error();
+    state = next;
+    if (payload?.action === 'title') selected = payload.id;
+    if (!selected || (mode !== 'player' && !records().some(item => key(item) === selected))) selected = records().length ? key(records()[0]) : '';
+    main.hidden = false;
+    render();
+    if (payload) notice(`${payload.action === 'reset' ? '已恢复默认权限' : '已保存更改'}，服务器数据已刷新至版本 ${state.revision}。`);
+    else syncNotice();
+  } catch {
+    notice(payload ? '无法确认保存结果，请检查连接并刷新数据核对。' : '无法读取服务器数据，请检查连接后刷新。', true);
+  } finally {
+    clearTimeout(timer); busy = false; main.inert = false; $('refresh').disabled = false;
+    tabs.forEach(tab => tab.disabled = false);
+  }
+}
+function choose(id) {
+  if (selected === id || !discard()) return;
+  selected = id; render(); syncNotice();
+  if (matchMedia('(max-width:720px)').matches) editor.scrollIntoView({block:'start'});
+}
+function renderList() {
+  list.replaceChildren();
+  const query = $('search').value.trim().toLowerCase();
+  const players = mode === 'player';
+  for (const item of records()) {
+    const id = key(item), name = item.name || id;
+    if (players && !name.toLowerCase().includes(query) && !id.includes(query)) continue;
+    const row = button('', () => choose(id), 'item');
+    if (selected === id) row.setAttribute('aria-current','true');
+    row.append(node('span', name));
+    if (players) {
+      row.title = id; row.append(node('small', item.online ? '在线' : '离线'));
+    } else {
+      const swatch = node('span', null, 'swatch');
+      if (hex.test(item.color)) swatch.style.backgroundColor = item.color;
+      row.append(swatch);
+    }
+    list.append(row);
+  }
+  if (players && uuidPattern.test(query) && !state.players.some(p => key(p) === query)) {
+    list.append(button('设置此离线玩家的权限', () => choose(query), 'item'));
+  }
+  if (!list.childElementCount) list.append(node('p', players ? '未找到玩家。可输入完整的离线玩家 UUID。' : mode === 'color' ? '暂无职业。' : '暂无称号。'));
+}
+function render() {
+  dirty = false; editor.replaceChildren(); editor.onsubmit = e => e.preventDefault();
+  $('filter').hidden = mode !== 'player'; $('create').hidden = mode !== 'title';
+  tabs.forEach(tab => tab.dataset.mode === mode ? tab.setAttribute('aria-current','page') : tab.removeAttribute('aria-current'));
+  renderList();
+  const item = records().find(entry => key(entry) === selected);
+  if (mode === 'player') {
+    if (!selected) return editor.append(node('p','请搜索玩家，或输入完整 UUID 设置离线玩家权限。'));
+    const ordinary = state.roles.filter(r => !/(^|[:/])hq_ceo$/.test(r.id) && r.name !== '设施总监');
+    editPlayer(item || {name:'离线玩家',uuid:selected,roles:ordinary.map(r => r.id),titles:[],active:'',custom:false});
+  } else if (mode === 'title' || item) editAppearance(item);
+  else editor.append(node('p','服务器添加职业后，请刷新数据。'));
+}
+function saveBar(label, submit) {
+  const bar = node('footer'), save = node('button',label,'primary');
+  save.type = 'submit'; bar.append(save); editor.append(bar);
+  editor.onsubmit = e => { e.preventDefault(); if (!busy) submit(); };
+  return bar;
+}
+function check(item, checked, group) {
+  const label = node('label',null,'check'), input = node('input'), text = node('span',item.name);
+  input.type = 'checkbox'; input.name = group; input.value = item.id; input.checked = checked;
+  if (item.description) text.append(node('small',item.description));
+  label.append(input,text); return label;
+}
+function editPlayer(player) {
+  const head = node('div');
+  head.append(node('h2',player.name || '离线玩家'),node('p',player.uuid),node('p',player.custom ? '此玩家已单独授权，仅可使用勾选的职业。' : '默认开放普通职业。设施总监默认仅限 OP 或单人世界房主。保存后仅可使用勾选的职业。'),node('p','撤销在岗职业后，玩家将转入观察模式，背包保留至重新部署。'));
+  const roles = node('fieldset'), titles = node('fieldset');
+  roles.append(node('legend','可选职业'));
+  const groups = new Map();
+  for (const role of state.roles) {
+    if (!groups.has(role.faction)) {
+      const group = node('div',null,'group'), choices = node('div',null,'choices');
+      group.append(node('p',role.faction),choices); groups.set(role.faction,choices); roles.append(group);
+    }
+    groups.get(role.faction).append(check(role,player.roles.includes(role.id),'roles'));
+  }
+  if (!state.roles.length) roles.append(node('p','暂无可选职业。'));
+  titles.append(node('legend','可用称号'),node('p','默认权限下总监自动佩戴称号。单独授权后，玩家可在游戏中切换已勾选的称号。'));
+  const choices = node('div',null,'choices');
+  state.titles.forEach(t => choices.append(check(t,player.titles.includes(t.id),'titles')));
+  if (!state.titles.length) choices.append(node('p','暂无称号，可在称号管理中新增。'));
+  titles.append(choices);
+  const label = node('label','当前佩戴','field'), active = node('select');
+  active.name = 'active'; label.append(active);
+  function updateActive(id) {
+    active.replaceChildren(new Option('不佩戴',''));
+    for (const box of titles.querySelectorAll('input:checked')) {
+      const title = state.titles.find(t => t.id === box.value);
+      active.add(new Option(title.name,title.id));
+    }
+    active.value = id || ''; if (active.selectedIndex < 0) active.selectedIndex = 0;
+  }
+  titles.onchange = () => updateActive(active.value); updateActive(player.active);
+  editor.append(head,roles,titles,label);
+  const bar = saveBar('保存权限', () => {
+    const data = new FormData(editor);
+    request({action:'player',uuid:player.uuid,roles:data.getAll('roles'),titles:data.getAll('titles'),active:active.value});
+  });
+  const reset = button('恢复默认权限', () => {
+    if (confirm(`恢复 ${player.name || player.uuid} 的默认权限？单独设置的职业和称号将被清除。`)) request({action:'reset',uuid:player.uuid});
+  });
+  reset.disabled = !player.custom; bar.append(reset);
+}
+function field(label, value, multiline = false) {
+  const wrap = node('label',label,'field'), input = node(multiline ? 'textarea' : 'input');
+  input.value = value || ''; input.required = !multiline;
+  wrap.append(input); editor.append(wrap); return input;
+}
+function editAppearance(item) {
+  const titleMode = mode === 'title', locked = titleMode && item?.id === 'director';
+  const heading = node('div'); heading.append(node('h2',item?.name || '新增称号'));
+  if (!titleMode) heading.append(node('p',item.faction));
+  if (locked) heading.append(node('p','设施总监是内置称号，只能查看。'));
+  editor.append(heading);
+  let id,name,description;
+  if (titleMode) {
+    id = field('称号 ID',item?.id); id.readOnly = !!item; id.pattern='[A-Za-z0-9_\\-]{1,48}'; id.title='使用 1 至 48 个英文字母、数字、下划线或短横线';
+    name = field('称号名称',item?.name); description = field('称号说明',item?.description,true);
+    name.maxLength=24;description.maxLength=160;
+    id.oninput = () => id.setCustomValidity(!id.value.trim() || id.value.trim() === 'director' || state.titles.some(t => t.id === id.value.trim()) ? '请填写未使用的称号 ID。' : '');
+    name.oninput = () => name.setCustomValidity(name.value.trim() ? '' : '请填写称号名称。');
+  }
+  const colors = node('fieldset'), row = node('div',null,'row'), picker = node('input'), code = node('input');
+  colors.append(node('legend',titleMode ? '称号颜色' : '职业颜色'),row);
+  picker.type = 'color'; picker.setAttribute('aria-label','打开色板');
+  code.type = 'text'; code.setAttribute('aria-label','HEX 颜色值'); code.required = true; code.maxLength = 7;
+  code.pattern = '#[0-9a-fA-F]{6}'; code.title = '请填写 # 和六位十六进制数字';
+  code.value = (item?.color || '#FF5050').toUpperCase(); picker.value = code.value;
+  row.append(picker,node('span','HEX'),code);
+  const sample = node('section'), preview = node('div'); preview.id = 'preview';
+  const title = node('div'), role = node('div');
+  if (hex.test(state.titles[0]?.color)) title.style.color = state.titles[0].color;
+  if (hex.test(state.roles[0]?.color)) role.style.color = state.roles[0].color;
+  preview.append(title,node('strong',state.players.find(p => p.name)?.name || '玩家名'),role);
+  sample.append(node('h3','名牌预览'),preview); editor.append(colors,sample);
+  function paint() {
+    title.textContent = '• '+(titleMode ? name.value || '称号' : state.titles[0]?.name || '称号')+' •';
+    role.textContent = titleMode ? state.roles[0]?.name || '职业' : item.name;
+    (titleMode ? title : role).style.color = picker.value;
+  }
+  picker.oninput = () => { code.value = picker.value.toUpperCase(); paint(); };
+  code.oninput = () => { if (hex.test(code.value)) { picker.value = code.value; paint(); } };
+  if (titleMode) name.addEventListener('input',paint);
+  paint();
+  if (locked) { for (const el of editor.elements) el.disabled = true; return; }
+  saveBar(titleMode ? '保存称号' : '保存颜色', () => {
+    const color = code.value.toUpperCase();
+    request(titleMode ? {action:'title',id:id.value.trim(),name:name.value.trim(),description:description.value.trim(),color} : {action:'color',role:item.id,color});
+  });
+}
+editor.oninput = () => { dirty = true; notice('有未保存的更改。'); };
+$('search').oninput = renderList;
+$('search').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); list.querySelector('button')?.click(); } };
+$('refresh').onclick = () => { if (discard()) request(); };
+$('create').onclick = () => { if (discard()) { selected = ''; render(); syncNotice(); editor.querySelector('input').focus(); } };
+tabs.forEach(tab => tab.onclick = () => {
+  if (!state || mode === tab.dataset.mode || !discard()) return;
+  mode = tab.dataset.mode; $('search').value = '';
+  selected = records().length ? key(records()[0]) : '';
+  render(); syncNotice();
+});
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+request();
+</script>
+</body>
+</html>

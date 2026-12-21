@@ -19,10 +19,6 @@ public final class Permissions {
             "ccnrrp", "admin.profession", PermissionTypes.BOOLEAN, (player, uuid, context) -> false);
     public static final PermissionNode<Boolean> ADMIN_SETTLE =
             new PermissionNode<>("ccnrrp", "admin.settle", PermissionTypes.BOOLEAN, (player, uuid, context) -> false);
-    public static final PermissionNode<Boolean> ADMIN_EVENT =
-            new PermissionNode<>("ccnrrp", "admin.event", PermissionTypes.BOOLEAN, (player, uuid, context) -> false);
-    public static final PermissionNode<Boolean> ADMIN_PHASE =
-            new PermissionNode<>("ccnrrp", "admin.phase", PermissionTypes.BOOLEAN, (player, uuid, context) -> false);
     public static final PermissionNode<Boolean> ADMIN_MODE =
             new PermissionNode<>("ccnrrp", "admin.mode", PermissionTypes.BOOLEAN, (player, uuid, context) -> false);
     public static final PermissionNode<Boolean> ADMIN_ANIMATION = new PermissionNode<>(
@@ -31,19 +27,11 @@ public final class Permissions {
             new PermissionNode<>("ccnrrp", "admin.spawn", PermissionTypes.BOOLEAN, (player, uuid, context) -> false);
     public static final PermissionNode<Boolean> ADMIN_KILL =
             new PermissionNode<>("ccnrrp", "admin.kill", PermissionTypes.BOOLEAN, (player, uuid, context) -> false);
-    public static final PermissionNode<Boolean> ADMIN_XP =
-            new PermissionNode<>("ccnrrp", "admin.xp", PermissionTypes.BOOLEAN, (player, uuid, context) -> false);
     public static final PermissionNode<Boolean> ADMIN_DB =
             new PermissionNode<>("ccnrrp", "admin.db", PermissionTypes.BOOLEAN, (player, uuid, context) -> false);
-    /** 波次库显式召波（/rp wave spawn）：与 /rp spawn 分开授权（docs/15 §5）。 */
-    public static final PermissionNode<Boolean> ADMIN_WAVE =
-            new PermissionNode<>("ccnrrp", "admin.wave", PermissionTypes.BOOLEAN, (player, uuid, context) -> false);
     /** 阵营属性（玩家属性编辑器）：可单独授权的管理节点。 */
     public static final PermissionNode<Boolean> ADMIN_ATTRIBUTE = new PermissionNode<>(
             "ccnrrp", "admin.attribute", PermissionTypes.BOOLEAN, (player, uuid, context) -> false);
-    /** 自定义设定（变量/预设方案读写）：可单独授权的管理节点。 */
-    public static final PermissionNode<Boolean> ADMIN_VAR =
-            new PermissionNode<>("ccnrrp", "admin.var", PermissionTypes.BOOLEAN, (player, uuid, context) -> false);
 
     private Permissions() {}
 
@@ -53,17 +41,12 @@ public final class Permissions {
                 ADMIN_FACTION,
                 ADMIN_PROFESSION,
                 ADMIN_SETTLE,
-                ADMIN_EVENT,
-                ADMIN_PHASE,
                 ADMIN_MODE,
                 ADMIN_ANIMATION,
                 ADMIN_SPAWN,
-                ADMIN_WAVE,
                 ADMIN_KILL,
-                ADMIN_XP,
                 ADMIN_DB,
-                ADMIN_ATTRIBUTE,
-                ADMIN_VAR);
+                ADMIN_ATTRIBUTE);
     }
 
     /** 管理资格：OP（>= 2 级）或拥有对应权限节点。 */

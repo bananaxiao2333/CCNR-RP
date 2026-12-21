@@ -1,0 +1,123 @@
+{
+  "enabled": true,
+  "vanillaButtons": false,
+  "applyToAllScreens": true,
+  "background": {
+    "type": "slideshow",
+    "fit": "cover",
+    "tint": "#A6A6A6",
+    "opacity": 1.0,
+    "holdMs": 9000,
+    "fadeMs": 1400,
+    "zoom": 0.08,
+    "panX": 0.05,
+    "panY": 0.0,
+    "loop": true,
+    "slides": [
+      "slides/01.jpg",
+      "slides/02.jpg",
+      "slides/03.jpg",
+      "slides/04.jpg",
+      "slides/05.jpg",
+      "slides/06.jpg",
+      "slides/07.jpg",
+      "slides/08.jpg",
+      "slides/09.jpg",
+      "slides/10.jpg",
+      "slides/11.jpg"
+    ],
+    "extraLoadingScreens": []
+  },
+  "mark": {
+    "file": "logo_wide_mono.png",
+    "width": 420,
+    "opacity": 0.3,
+    "x": 0.5,
+    "y": 0.5,
+    "onMainMenu": false
+  },
+  "bootLog": {
+    "enabled": false,
+    "builtin": "ubuntu",
+    "spacingMs": 95,
+    "scale": 1.0,
+    "x": 0.02,
+    "y": 0.04,
+    "align": "left",
+    "valign": "top",
+    "meter": "systemd",
+    "spinnerWidth": 12,
+    "onAllScreens": true
+  },
+  "theme": {
+    "buttonStyle": "solid",
+    "backdrop": "#4D000000",
+    "buttonBackdrop": "#1A000000",
+    "buttonFill": "#FF181818",
+    "buttonFillHover": "#FF493D28",
+    "buttonBorder": "#FF555555",
+    "buttonBorderHover": "#FFE7C37D",
+    "buttonText": "#FFFFFFFF",
+    "buttonTextHover": "#FFE7C37D",
+    "accent": "#FFE7C37D",
+    "labelText": "#FFE6E6EE"
+  },
+  "elements": [
+    {
+      "type": "column",
+      "x": 0.075,
+      "y": 0.5,
+      "align": "left",
+      "valign": "middle",
+      "width": 186,
+      "gap": 6,
+      "childAlign": "center",
+      "bar": {
+        "color": "#E6141414",
+        "width": "buttons",
+        "padding": 10
+      },
+      "children": [
+        {
+          "type": "image",
+          "file": "logo_wide_intro_mono.png",
+          "width": 186,
+          "animation": {
+            "cols": 8,
+            "rows": 10,
+            "frameMs": 33,
+            "loop": false
+          }
+        },
+        {
+          "type": "button",
+          "text": "ccnr_menu.home.connect",
+          "action": "screen:multiplayer",
+          "width": 186,
+          "height": 24
+        },
+        {
+          "type": "button",
+          "text": "ccnr_menu.home.single",
+          "action": "screen:singleplayer",
+          "width": 186,
+          "height": 24
+        },
+        {
+          "type": "button",
+          "text": "ccnr_menu.home.settings",
+          "action": "screen:options",
+          "width": 186,
+          "height": 24
+        },
+        {
+          "type": "button",
+          "text": "ccnr_menu.home.quit",
+          "action": "quit",
+          "width": 186,
+          "height": 24
+        }
+      ]
+    }
+  ]
+}

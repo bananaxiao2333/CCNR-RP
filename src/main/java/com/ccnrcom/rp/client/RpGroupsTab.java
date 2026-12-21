@@ -25,9 +25,9 @@ public final class RpGroupsTab {
     private int px1, py1, px2, py2;
     private int listX1, listX2, listY1, listY2;
     private int scroll = 0;
-    private static final int ROW_H = 20;
+    private static final int ROW_H = 22;
     /** 表头带高度：表头独立一行，行列表从表头下方开始，避免表头与首行文字重叠。 */
-    private static final int HDR = 13;
+    private static final int HDR = 17;
 
     private EditBox idBox;
     private EditBox membersBox;
@@ -68,12 +68,29 @@ public final class RpGroupsTab {
         int ew = px2 - ex - 12;
         ddW = Math.max(60, Math.min(ew - INJECT_W - 6, ew * 55 / 100));
         if (idBox == null) {
-            nameBox = new EditBox(Minecraft.getInstance().font, ex, listY1 + 26, ew, 18, Component.literal("name"));
+            nameBox = new RpEditBox(
+                    Minecraft.getInstance().font,
+                    ex,
+                    listY1 + 26,
+                    ew,
+                    18,
+                    Component.translatable("ccnr_rp.gui.admin.group.name"));
             nameBox.setMaxLength(64);
-            idBox = new EditBox(Minecraft.getInstance().font, ex, listY1 + 72, ew, 18, Component.literal("id"));
+            idBox = new RpEditBox(
+                    Minecraft.getInstance().font,
+                    ex,
+                    listY1 + 72,
+                    ew,
+                    18,
+                    Component.translatable("ccnr_rp.gui.admin.group.id"));
             idBox.setMaxLength(64);
-            membersBox =
-                    new EditBox(Minecraft.getInstance().font, ex, listY1 + 120, ew, 18, Component.literal("members"));
+            membersBox = new RpEditBox(
+                    Minecraft.getInstance().font,
+                    ex,
+                    listY1 + 120,
+                    ew,
+                    18,
+                    Component.translatable("ccnr_rp.gui.admin.group.members"));
             membersBox.setMaxLength(2048);
         } else {
             nameBox.setX(ex);
@@ -412,11 +429,12 @@ public final class RpGroupsTab {
                 font,
                 tr("ccnr_rp.gui.admin.group.list") + " (" + groups.size() + ")",
                 listX1 + 4,
-                listY1 + 1,
-                RpTheme.TEXT_DIM);
+                listY1 + 3,
+                RpTheme.TEXT_SECONDARY,
+                false);
         // 表头带与行列表分隔线（避免表头文字压到首行）
         g.fill(listX1, listY1 + HDR - 1, listX2, listY1 + HDR, RpTheme.PANEL_BORDER);
-        g.enableScissor(listX1, listY1 + HDR, listX2, listY2);
+        RpTheme.scissor(g, listX1, listY1 + HDR, listX2, listY2);
         for (int i = 0; i < groups.size(); i++) {
             int ry = listY1 + HDR + (i - scroll) * ROW_H;
             if (ry < listY1 - ROW_H || ry > listY2) {
@@ -439,14 +457,14 @@ public final class RpGroupsTab {
             raw += " (" + members.size() + ")";
             int labelMax = (listX2 - listX1) - 4 - 6;
             String label = clip(font, raw, Math.max(20, labelMax));
-            g.drawString(font, label, listX1 + 4, ry + 5, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_PRIMARY);
+            g.drawString(font, label, listX1 + 4, ry + 6, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_PRIMARY, false);
         }
         g.disableScissor();
 
         int ex = editorX();
-        g.drawString(font, tr("ccnr_rp.gui.admin.group.name"), ex, listY1 + 4, RpTheme.TEXT_SECONDARY);
-        g.drawString(font, tr("ccnr_rp.gui.admin.group.id"), ex, listY1 + 48, RpTheme.TEXT_SECONDARY);
-        g.drawString(font, tr("ccnr_rp.gui.admin.group.members"), ex, listY1 + 94, RpTheme.TEXT_SECONDARY);
+        g.drawString(font, tr("ccnr_rp.gui.admin.group.name"), ex, listY1 + 4, RpTheme.TEXT_SECONDARY, false);
+        g.drawString(font, tr("ccnr_rp.gui.admin.group.id"), ex, listY1 + 48, RpTheme.TEXT_SECONDARY, false);
+        g.drawString(font, tr("ccnr_rp.gui.admin.group.members"), ex, listY1 + 94, RpTheme.TEXT_SECONDARY, false);
         drawDropdown(g, mx, my);
         int ay = actionY();
         int aw = 64;
@@ -470,12 +488,15 @@ public final class RpGroupsTab {
                 RpTheme.RED_DIM,
                 false);
         if (System.currentTimeMillis() < noticeUntil) {
-            g.drawCenteredString(font, Component.literal(notice), (px1 + px2) / 2, py2 - 24, RpTheme.TEXT_SECONDARY);
+            RpAdminScreen.centered(
+                    g,
+                    font,
+                    RpTheme.clip(font, notice, px2 - px1 - 24),
+                    (px1 + px2) / 2,
+                    py2 - 24,
+                    RpTheme.TEXT_SECONDARY);
         }
-        g.drawString(font, tr("ccnr_rp.gui.admin.group.members_hint"), ex, py2 - 40, RpTheme.TEXT_DIM);
-        g.fill(ex - 1, listY1 + 25, ex + (px2 - ex - 12) + 1, listY1 + 45, RpTheme.SURFACE_INSET);
-        g.fill(ex - 1, listY1 + 71, ex + (px2 - ex - 12) + 1, listY1 + 91, RpTheme.SURFACE_INSET);
-        g.fill(ex - 1, listY1 + 121, ex + (px2 - ex - 12) + 1, listY1 + 141, RpTheme.SURFACE_INSET);
+        g.drawString(font, tr("ccnr_rp.gui.admin.group.members_hint"), ex, py2 - 40, RpTheme.TEXT_SECONDARY, false);
     }
 
     public void renderOverlay(GuiGraphics g, int mx, int my) {
@@ -499,7 +520,8 @@ public final class RpGroupsTab {
                 Component.literal(clip(font, label, ddW - 18)),
                 ex + 4,
                 y + 3,
-                facs.isEmpty() || ddIdx < 0 || ddIdx >= facs.size() ? RpTheme.TEXT_DIM : RpTheme.TEXT_PRIMARY);
+                facs.isEmpty() || ddIdx < 0 || ddIdx >= facs.size() ? RpTheme.TEXT_SECONDARY : RpTheme.TEXT_PRIMARY,
+                false);
         int cx = ex + ddW - 8;
         int cy = y + DD_H / 2;
         g.fill(cx - 3, cy - 1, cx + 4, cy, RpTheme.TEXT_SECONDARY);
@@ -526,7 +548,7 @@ public final class RpGroupsTab {
         // 阵营多于可见行时右侧让出 6px 滚动条槽（浮层内同样「可滚 = 可拖」）
         boolean overflow = facs.size() > DD_MAX_VISIBLE;
         int rowX2 = ex + ddW - (overflow ? 7 : 1);
-        g.enableScissor(ex, top, ex + ddW, top + h);
+        RpTheme.scissor(g, ex, top, ex + ddW, top + h);
         for (int i = ddScroll; i < facs.size() && i < ddScroll + DD_MAX_VISIBLE; i++) {
             int y1 = ddPopupItemY(i);
             int y2 = y1 + DD_ITEM_H;
@@ -538,7 +560,8 @@ public final class RpGroupsTab {
                     Component.literal(clip(font, facLabel(facs.get(i)), ddW - 14)),
                     ex + 5,
                     y1 + 3,
-                    RpTheme.popupRowText(cur, hov));
+                    RpTheme.popupRowText(cur, hov),
+                    false);
         }
         g.disableScissor();
         if (overflow) {

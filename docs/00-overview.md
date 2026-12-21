@@ -21,7 +21,7 @@ CCNR 服务器 RolePlay 模组（Forge 1.20.1）。世界观为"量子科学"设
 | `com.ccnrcom.rp` | 入口 `CCNRRPMod`，装配服务 | P0 |
 | `config` | Forge serverconfig（调参） + JsonFileStore / 路径 / 原子写 | P0/P1 |
 | `faction` | 阵营、关系、阵营组（`FactionGraph` 纯逻辑） | P1 |
-| `profession` | 职业定义、装备 Loadout（NBT 存取）、`LoadoutManager` | P2 |
+| `faction` / `character` | 职业定义、武器库 `armory`、主手录入和条目校验 | P2 |
 | `character` | `CharacterData`、`CharacterStore`（JSON 存档）、皮肤上传校验 | P3 |
 | `status` | `CharacterStatus` 状态机、`StatusManager`（掉线判死等） | P4 |
 | `corpse` | Corpse 可选联动桥（`CorpseBridge`，探测缺失降级） | P4 |
@@ -44,7 +44,7 @@ CCNR 服务器 RolePlay 模组（Forge 1.20.1）。世界观为"量子科学"设
 | 路径 | 内容 | 管理员可编辑 |
 | --- | --- | --- |
 | `serverconfig/ccnr_rp-server.toml` | 调参（冷却时长、招募超时、经验权重、等级曲线、tick 间隔） | 是 |
-| `config/ccnr_rp/factions.json` | 阵营 + 阵营组 + 关系 + 职业 + 装备 Loadout + 阵营属性（docs/16） | 是 |
+| `config/ccnr_rp/factions.json` | 阵营 + 阵营组 + 关系 + 职业 + 武器库 `armory` + 阵营属性（docs/16） | 是 |
 | `config/ccnr_rp/variables.json` | 自定义设定：全局变量（bool/number/text）+ 每变量预设值 + 整套预设方案（docs/17） | 是 |
 | `config/ccnr_rp/phases.json` | 游戏阶段表 | 是 |
 | `config/ccnr_rp/events.json` | 事件定义与触发器 | 是 |
@@ -56,7 +56,7 @@ CCNR 服务器 RolePlay 模组（Forge 1.20.1）。世界观为"量子科学"设
 | `world/ccnr_rp/skins/<charId>.png` | 角色皮肤 | 否 |
 | `config/ccnr_rp/skins-cache/（客户端）` | 皮肤缓存 | 否 |
 
-- 启动时若 `config/ccnr_rp/*.json` 缺失，从 `assets/ccnr_rp/defaults/*` 写入精简样板默认版本（3 个样例阵营 + 4 个样例职业，供开箱演示与改造）。
+- 启动时若 `config/ccnr_rp/*.json` 缺失，从 `assets/ccnr_rp/defaults/*` 写入精简样板默认版本（6 个样例阵营 + 12 个样例职业，供开箱演示与改造）。
 - 所有运行时 JSON 采用"临时文件 + rename"原子写；解析失败写日志错误并跳过该文件，服务不崩溃。
 - **数据库后端（v2.19.0+）**：启用后上述配置/运行时数据/serverconfig 调参/音乐图标改存数据库（表结构与命令见 [docs/12](docs/12-数据库设计.md)）；未启用时维持本表文件行为，零破坏。
 
@@ -83,12 +83,12 @@ CCNR 服务器 RolePlay 模组（Forge 1.20.1）。世界观为"量子科学"设
 | 4 | /rp faction 命令族 + 权限节点 |
 | 5 | 单元测试（解析/批量/优先级/非法输入）|
 
-### P2 人物刷新配置 — docs/03
+### P2 职业与武器库（docs/03）
 | # | 小任务 |
 | --- | --- |
-| 1 | ProfessionDefinition + 阵营归属 + selfDeploy |
-| 2 | 装备序列化：ItemStack ↔ base64 NBT JSON（含物品槽位/护甲/副手）|
-| 3 | /rp profession save/list/load + LoadoutManager 发放 |
+| 1 | 职业归属、等级与 `selfDeploy` |
+| 2 | 从管理员主手按职业上架，保留物品、数量与 NBT，记录分类和槽位 |
+| 3 | 按职业校验武器库选择，每个槽位最多发放一件，未选空装 |
 | 4 | 配置校验（未知阵营/缺字段带行号报错）|
 | 5 | 单元测试（NBT roundtrip / 校验失败路径）|
 
@@ -147,7 +147,7 @@ CCNR 服务器 RolePlay 模组（Forge 1.20.1）。世界观为"量子科学"设
 | --- | --- |
 | 1 | SpawnWaveDefinition + 配置 + 校验 |
 | 2 | WaveSelector 纯类：阴间池优先→等级→冷却→随机；数量不足回退 |
-| 3 | 自刷新：GUI 部署 → 校验（selfDeploy/状态/冷却）→ 发放装备+传送 |
+| 3 | 自部署校验职业、状态、冷却和武器库选择，只发放已选条目并传送 |
 | 4 | 复活波：20t 轮询 scoreboard 团队 diff → 选取 → 复活 |
 | 5 | 招募兜底：RecruitOfferS2C + 右侧列表 HUD + 超时/接受/拒绝 |
 | 6 | /rp spawn 命令族 |
@@ -173,7 +173,7 @@ CCNR 服务器 RolePlay 模组（Forge 1.20.1）。世界观为"量子科学"设
 | --- | --- | --- |
 | P0 | clean build ✓；spotlessCheck ✓；test -PrunTests ✓；docs/00~09 + AGENTS.md 齐备 | 0.1.0-alpha |
 | P1 | 阵营/组/关系解析与命令落盘重载，单测绿 | 0.2.0 |
-| P2 | 装备 NBT 存取 roundtrip，save/load 一致 | 0.3.0 |
+| P2 | 武器库条目与 NBT 往返一致，同槽互斥，空选择不发物品 | 2.29.0 |
 | P3 | 角色 CRUD+皮肤上传+GUI 全流程 | 0.4.0 |
 | P4 | 状态机全迁移+掉线判死+Corpse 可选降级 | 0.5.0 |
 | P5 | 三来源结算+幂等+自动结算 | 0.6.0 |

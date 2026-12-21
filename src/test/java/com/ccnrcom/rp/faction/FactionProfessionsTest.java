@@ -21,14 +21,13 @@ class FactionProfessionsTest {
     void upsertWritesAndReadsCmdcamScene() {
         JsonObject root = new JsonObject();
         List<String> errors = FactionProfessions.upsert(
-                root, "medic", "军医", "a", false, 0, null, "", "", "intro_cam", null, false, id -> id.equals("a"));
+                root, "medic", "军医", "a", false, 0, "", "", "intro_cam", null, false, id -> id.equals("a"));
         assertTrue(errors.isEmpty(), () -> errors.toString());
         JsonObject def = FactionProfessions.find(root, "medic").orElseThrow();
         assertEquals("intro_cam", FactionProfessions.cmdcamScene(def));
 
         // 空串 → 移除字段，回读为空
-        FactionProfessions.upsert(
-                root, "medic", "军医", "a", false, 0, null, "", "", "", null, false, id -> id.equals("a"));
+        FactionProfessions.upsert(root, "medic", "军医", "a", false, 0, "", "", "", null, false, id -> id.equals("a"));
         def = FactionProfessions.find(root, "medic").orElseThrow();
         assertEquals("", FactionProfessions.cmdcamScene(def));
     }
@@ -70,84 +69,33 @@ class FactionProfessionsTest {
     }
 
     @Test
-    void resolveSaveKeepsLoadoutSelfDeployRadioDisabled() {
-        // 现有定义：带装备 / 自部署开 / 无线电禁用开 / 无线电配置
-        JsonObject root = new JsonObject();
-        JsonObject loadout = new JsonObject();
-        JsonArray inv = new JsonArray();
-        JsonObject sword = new JsonObject();
-        sword.addProperty("slot", 0);
-        sword.addProperty("item", "minecraft:iron_sword");
-        sword.addProperty("count", 1);
-        inv.add(sword);
-        loadout.add("inventory", inv);
-        JsonObject radio = new JsonObject();
-        radio.addProperty("speaker", "指挥官");
-        JsonArray lines = new JsonArray();
-        JsonObject l1 = new JsonObject();
-        l1.addProperty("text", "欢迎");
-        l1.addProperty("wait", 2.0);
-        lines.add(l1);
-        radio.add("lines", lines);
-        List<String> errors = FactionProfessions.upsert(
-                root, "medic", "军医", "a", true, 0, loadout, "m.wav", "简历", "cam", radio, true, id -> id.equals("a"));
-        assertTrue(errors.isEmpty(), () -> errors.toString());
-
-        // 表单输出：仅含表单字段（无 selfDeploy/loadout/radio/radioDisabled）
-        JsonObject payload = new JsonObject();
-        payload.addProperty("id", "medic");
-        payload.addProperty("name", "军医改");
-        payload.addProperty("factionId", "a");
-        payload.addProperty("unlockLevel", 3);
-        payload.addProperty("music", "new.wav");
-        payload.addProperty("profile", "新简历");
-        payload.addProperty("cmdcamScene", "");
-
-        var save = FactionProfessions.resolveSave(
-                payload, FactionProfessions.find(root, "medic").orElseThrow());
-        assertTrue(save.selfDeploy(), "自部署开关应继承原值");
-        assertTrue(save.radioDisabled(), "无线电禁用开关应继承原值");
-        assertTrue(save.loadout().has("inventory"), "装备 loadout 应继承原值");
-        assertEquals(3, save.unlockLevel());
-        assertEquals("军医改", save.name());
-        assertEquals("new.wav", save.music());
-        assertEquals("", save.cmdcamScene());
-
-        // 端到端：按 resolveSave 结果 upsert 后原字段不被清空
-        List<String> saveErrors = FactionProfessions.upsert(
-                root,
-                save.id(),
-                save.name(),
-                save.factionId(),
-                save.selfDeploy(),
-                save.unlockLevel(),
-                save.loadout(),
-                save.music(),
-                save.profile(),
-                save.cmdcamScene(),
-                save.radio(),
-                save.radioDisabled(),
-                id -> id.equals("a"));
-        assertTrue(saveErrors.isEmpty(), () -> saveErrors.toString());
-        JsonObject after = FactionProfessions.find(root, "medic").orElseThrow();
-        assertTrue(after.getAsJsonObject("loadout").has("inventory"), "保存后装备不应丢失");
-        assertTrue(after.has("radio"), "保存后无线电不应丢失");
-        assertTrue(FactionProfessions.radioDisabled(after), "保存后无线电禁用开关不应被重置");
-        assertTrue(FactionProfessions.selfDeploy(after), "保存后自部署开关不应被重置");
+    void armoryChoicesAreSinglePerSlotAndRejectExpiredIds() {
+        JsonObject def = new JsonObject();
+        JsonArray armory = new JsonArray();
+        armory.add(armoryEntry("hq_compass", 0, "minecraft:compass"));
+        armory.add(armoryEntry("hq_radio", 0, "minecraft:clock"));
+        armory.add(armoryEntry("hq_helmet", 39, "minecraft:iron_helmet"));
+        def.add("armory", armory);
+        assertEquals(
+                1,
+                FactionProfessions.selectedArmory(def, List.of("hq_compass"))
+                        .orElseThrow()
+                        .size());
+        assertTrue(FactionProfessions.selectedArmory(def, List.of("missing")).isEmpty());
+        assertTrue(FactionProfessions.selectedArmory(def, List.of("hq_compass", "hq_radio"))
+                .isEmpty());
+        assertTrue(FactionProfessions.selectedArmory(def, List.of("hq_compass", "hq_compass"))
+                .isEmpty());
     }
 
-    @Test
-    void resolveSaveForCreateHasNoInheritance() {
-        JsonObject payload = new JsonObject();
-        payload.addProperty("id", "new_prof");
-        payload.addProperty("name", "新职业");
-        payload.addProperty("factionId", "a");
-        var save = FactionProfessions.resolveSave(payload, null);
-        assertNull(save.loadout(), "新建无现有定义，loadout 为 null（upsert 落空装备）");
-        assertFalse(save.selfDeploy());
-        assertFalse(save.radioDisabled());
-        assertNull(save.radio());
-        assertEquals("new_prof", save.id());
+    private static JsonObject armoryEntry(String id, int slot, String item) {
+        JsonObject o = new JsonObject();
+        o.addProperty("id", id);
+        o.addProperty("name", id);
+        o.addProperty("slot", slot);
+        o.addProperty("item", item);
+        o.addProperty("count", 1);
+        return o;
     }
 
     @Test
@@ -162,16 +110,45 @@ class FactionProfessionsTest {
         lines.add(l1);
         radio.add("lines", lines);
         List<String> errors = FactionProfessions.upsert(
-                root, "medic", "军医", "a", false, 0, null, "", "", "", radio, true, id -> id.equals("a"));
+                root, "medic", "军医", "a", false, 0, "", "", "", radio, true, id -> id.equals("a"));
         assertTrue(errors.isEmpty(), () -> errors.toString());
         JsonObject def = FactionProfessions.find(root, "medic").orElseThrow();
         assertTrue(FactionProfessions.hasRadioLines(FactionProfessions.radio(def)));
         assertTrue(FactionProfessions.radioDisabled(def));
         FactionProfessions.upsert(
-                root, "medic", "军医", "a", false, 0, null, "", "", "", new JsonObject(), true, id -> id.equals("a"));
+                root, "medic", "军医", "a", false, 0, "", "", "", new JsonObject(), true, id -> id.equals("a"));
         def = FactionProfessions.find(root, "medic").orElseThrow();
         assertNull(FactionProfessions.radio(def));
         assertFalse(FactionProfessions.hasRadioLines(null));
         assertFalse(FactionProfessions.radioDisabled(new JsonObject()));
+    }
+
+    @Test
+    void professionEditLeavesArmoryUntouched() {
+        JsonObject root = new JsonObject();
+        JsonArray factions = new JsonArray();
+        JsonObject f = new JsonObject();
+        f.addProperty("id", "a");
+        factions.add(f);
+        root.add("factions", factions);
+        JsonArray armory = new JsonArray();
+        armory.add(armoryEntry("tool", 3, "minecraft:compass"));
+        JsonArray professions = new JsonArray();
+        JsonObject existing = new JsonObject();
+        existing.addProperty("id", "medic");
+        existing.addProperty("name", "军医");
+        existing.addProperty("factionId", "a");
+        existing.add("armory", armory);
+        professions.add(existing);
+        root.add("professions", professions);
+        var save = FactionProfessions.resolveSave(new JsonObject(), existing);
+        assertTrue(FactionProfessions.upsert(
+                        root, "medic", "新军医", "a", false, 2, "", "", "", null, false, id -> id.equals("a"))
+                .isEmpty());
+        assertEquals(
+                "tool",
+                FactionProfessions.armory(FactionProfessions.find(root, "medic").orElseThrow())
+                        .get(0)
+                        .id());
     }
 }

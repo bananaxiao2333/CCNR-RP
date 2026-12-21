@@ -10,11 +10,8 @@ authors="CCNR"
 logoFile="icon.png"
 description='''CCNR-RP 角色扮演模组（Forge 1.20.1）
 
-围绕量子科学设施「CCNR 机构」世界观的 RolePlay 模组，提供八大系统：
-阵营关系 / 职业与装备 / 角色管理 / 状态与遗体 / 经验结算 /
-阶段事件 / 动画演出 / 人物刷新。
-
-界面采用「CCNR:NET 机密终端」风格（黑白灰军用终端，对齐在线管理面板）的三栏网格。
+CCNR 机构 RolePlay 模组，提供阵营、职业、配装、角色管理、经验结算和自定义主菜单。
+使用服务端本地文件保存数据。
 按 K 打开角色管理终端，/rp 查看指令列表。'''
 
 [[dependencies.ccnr_rp]]
@@ -28,13 +25,6 @@ description='''CCNR-RP 角色扮演模组（Forge 1.20.1）
     modId="minecraft"
     mandatory=true
     versionRange="[1.20.1,1.21)"
-    ordering="NONE"
-    side="BOTH"
-
-[[dependencies.ccnr_rp]]
-    modId="corpse"
-    mandatory=false
-    versionRange="[1.0.5,)"
     ordering="NONE"
     side="BOTH"
 

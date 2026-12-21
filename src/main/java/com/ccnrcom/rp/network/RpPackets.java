@@ -10,8 +10,25 @@ import net.minecraftforge.network.NetworkEvent;
 
 /** ccnr_rp:main 通道的全部消息（P3 起追加；编码使用 JSON 字符串与字节数组，字段以 JsonObject 起名）。 */
 public final class RpPackets {
-
     private RpPackets() {}
+
+    public record ProfileC2S(String section, String json) {
+        public ProfileC2S(FriendlyByteBuf b) {
+            this(b.readUtf(12), b.readUtf(16384));
+        }
+
+        public void encode(FriendlyByteBuf b) {
+            b.writeUtf(section, 12);
+            b.writeUtf(json, 16384);
+        }
+
+        public static void handle(ProfileC2S msg, Supplier<NetworkEvent.Context> ctx) {
+            var context = ctx.get();
+            context.enqueueWork(
+                    () -> com.ccnrcom.rp.profession.ProfileService.save(context.getSender(), msg.section, msg.json));
+            context.setPacketHandled(true);
+        }
+    }
 
     // ---------- C2S ----------
 
@@ -81,6 +98,166 @@ public final class RpPackets {
         }
     }
 
+    public static final class ArmoryDeployC2S {
+        public final String professionId;
+        public final java.util.List<String> choices;
+        public final boolean redeploy;
+        public final java.util.Map<String, Integer> tools;
+        public final java.util.Map<String, java.util.List<String>> guns;
+
+        public ArmoryDeployC2S(String professionId, java.util.List<String> choices, boolean redeploy) {
+            this(professionId, choices, redeploy, java.util.Map.of());
+        }
+
+        public ArmoryDeployC2S(
+                String professionId,
+                java.util.List<String> choices,
+                boolean redeploy,
+                java.util.Map<String, java.util.List<String>> guns) {
+            this(professionId, choices, redeploy, guns, java.util.Map.of());
+        }
+
+        public ArmoryDeployC2S(
+                String professionId,
+                java.util.List<String> choices,
+                boolean redeploy,
+                java.util.Map<String, java.util.List<String>> guns,
+                java.util.Map<String, Integer> tools) {
+            this.tools = java.util.Map.copyOf(tools);
+            this.guns = java.util.Map.copyOf(guns);
+            this.professionId = professionId;
+            this.choices = choices == null ? java.util.List.of() : java.util.List.copyOf(choices);
+            this.redeploy = redeploy;
+        }
+
+        public ArmoryDeployC2S(FriendlyByteBuf b) {
+            this(b.readUtf(64), readChoices(b), b.readBoolean(), readGuns(b), readTools(b));
+        }
+
+        private static java.util.Map<String, Integer> readTools(FriendlyByteBuf b) {
+            int n = b.readVarInt();
+            if (n < 0 || n > 9) throw new IllegalArgumentException();
+            var m = new java.util.HashMap<String, Integer>();
+            for (int i = 0; i < n; i++) {
+                String id = b.readUtf(64);
+                int pos = b.readUnsignedByte();
+                if (pos > 8 || m.put(id, pos) != null) throw new IllegalArgumentException();
+            }
+            return m;
+        }
+
+        private static java.util.Map<String, java.util.List<String>> readGuns(FriendlyByteBuf b) {
+            int n = b.readVarInt();
+            if (n < 0 || n > 2) throw new IllegalArgumentException();
+            var result = new java.util.LinkedHashMap<String, java.util.List<String>>();
+            for (int i = 0; i < n; i++) {
+                String id = b.readUtf(64);
+                int count = b.readVarInt();
+                if (count < 0 || count > 6 || result.containsKey(id)) throw new IllegalArgumentException();
+                var parts = new java.util.ArrayList<String>();
+                for (int j = 0; j < count; j++) parts.add(b.readUtf(64));
+                result.put(id, parts);
+            }
+            return result;
+        }
+
+        private static java.util.List<String> readChoices(FriendlyByteBuf b) {
+            int n = b.readVarInt();
+            if (n < 0 || n > 41) throw new IllegalArgumentException("armory choices out of range");
+            java.util.List<String> x = new java.util.ArrayList<>();
+            for (int i = 0; i < n; i++) x.add(b.readUtf(64));
+            return x;
+        }
+
+        public void encode(FriendlyByteBuf b) {
+            if (choices.size() > 41) throw new IllegalArgumentException("armory choices out of range");
+            b.writeUtf(professionId, 64);
+            b.writeVarInt(choices.size());
+            choices.forEach(x -> b.writeUtf(x, 64));
+            b.writeBoolean(redeploy);
+            if (guns.size() > 2) throw new IllegalArgumentException();
+            b.writeVarInt(guns.size());
+            guns.forEach((id, parts) -> {
+                if (parts.size() > 6) throw new IllegalArgumentException();
+                b.writeUtf(id, 64);
+                b.writeVarInt(parts.size());
+                parts.forEach(part -> b.writeUtf(part, 64));
+            });
+            b.writeVarInt(tools.size());
+            tools.forEach((id, slot) -> {
+                b.writeUtf(id, 64);
+                b.writeByte(slot);
+            });
+        }
+
+        public static void handle(ArmoryDeployC2S m, Supplier<NetworkEvent.Context> c) {
+            c.get()
+                    .enqueueWork(() -> com.ccnrcom.rp.character.CharacterService.onArmoryDeploy(
+                            c.get().getSender(), m.professionId, m.choices, m.redeploy, m.guns, m.tools));
+            c.get().setPacketHandled(true);
+        }
+    }
+
+    public static final class ArmoryEditC2S {
+        public final String professionId, entryId, name, category, expectedItem;
+        public final int sourceSlot;
+        public final int slot;
+
+        public ArmoryEditC2S(String p, String e, int s, String n) {
+            this(p, e, s, n, "");
+        }
+
+        public ArmoryEditC2S(String p, String e, int s, String n, String category) {
+            this(p, e, s, n, category, -1, "");
+        }
+
+        public ArmoryEditC2S(
+                String p, String e, int s, String n, String category, int sourceSlot, String expectedItem) {
+            this.sourceSlot = sourceSlot;
+            this.expectedItem = expectedItem;
+            this.category = category;
+            professionId = p;
+            entryId = e;
+            slot = s;
+            name = n;
+        }
+
+        public ArmoryEditC2S(FriendlyByteBuf b) {
+            this(
+                    b.readUtf(64),
+                    b.readUtf(64),
+                    b.readVarInt(),
+                    b.readUtf(128),
+                    b.readUtf(12),
+                    b.readByte(),
+                    b.readUtf(128));
+        }
+
+        public void encode(FriendlyByteBuf b) {
+            b.writeUtf(professionId, 64);
+            b.writeUtf(entryId == null ? "" : entryId, 64);
+            b.writeVarInt(slot);
+            b.writeUtf(name == null ? "" : name, 128);
+            b.writeUtf(category, 12);
+            b.writeByte(sourceSlot);
+            b.writeUtf(expectedItem, 128);
+        }
+
+        public static void handle(ArmoryEditC2S m, Supplier<NetworkEvent.Context> c) {
+            c.get()
+                    .enqueueWork(() -> com.ccnrcom.rp.character.CharacterService.onArmoryEdit(
+                            c.get().getSender(),
+                            m.professionId,
+                            m.entryId,
+                            m.slot,
+                            m.name,
+                            m.category,
+                            m.sourceSlot,
+                            m.expectedItem));
+            c.get().setPacketHandled(true);
+        }
+    }
+
     /** 音乐上传分包（管理员，存 config/ccnr_rp/audio/）。 */
     public static final class MusicUploadPartC2S {
         public final String name;
@@ -143,33 +320,6 @@ public final class RpPackets {
         }
     }
 
-    /** 招募接受/拒绝（C2S）。 */
-    public static final class RecruitAnswerC2S {
-        public final String offerId;
-        public final boolean accept;
-
-        public RecruitAnswerC2S(String offerId, boolean accept) {
-            this.offerId = offerId;
-            this.accept = accept;
-        }
-
-        public RecruitAnswerC2S(FriendlyByteBuf buf) {
-            this(buf.readUtf(64), buf.readBoolean());
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeUtf(offerId, 64);
-            buf.writeBoolean(accept);
-        }
-
-        public static void handle(RecruitAnswerC2S msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> com.ccnrcom.rp.spawn.SpawnFramework.onRecruitAnswer(
-                            ctx.get().getSender(), msg.offerId, msg.accept));
-            ctx.get().setPacketHandled(true);
-        }
-    }
-
     /** 管理面板程序化设定（C2S）：设置 serverconfig 项（CCNRRPConfig）。 */
     public static final class ServerConfigSetC2S {
         public final String key;
@@ -193,33 +343,6 @@ public final class RpPackets {
             ctx.get()
                     .enqueueWork(() -> com.ccnrcom.rp.character.CharacterService.onServerConfigSet(
                             ctx.get().getSender(), msg.key, msg.value));
-            ctx.get().setPacketHandled(true);
-        }
-    }
-
-    /** 通用复活波选岗（C2S）：接受邀请并指定自己要上岗的职业（charId 语义=职业 id）。 */
-    public static final class RecruitPickCharacterC2S {
-        public final String offerId;
-        public final String charId;
-
-        public RecruitPickCharacterC2S(String offerId, String charId) {
-            this.offerId = offerId;
-            this.charId = charId;
-        }
-
-        public RecruitPickCharacterC2S(FriendlyByteBuf buf) {
-            this(buf.readUtf(64), buf.readUtf(256));
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeUtf(offerId, 64);
-            buf.writeUtf(charId, 256);
-        }
-
-        public static void handle(RecruitPickCharacterC2S msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> com.ccnrcom.rp.spawn.SpawnFramework.onRecruitPick(
-                            ctx.get().getSender(), msg.offerId, msg.charId));
             ctx.get().setPacketHandled(true);
         }
     }
@@ -328,30 +451,6 @@ public final class RpPackets {
         }
     }
 
-    /** 用户开关：「以任何支援身份复活」（C2S）——开启后未匹配职业也能收到复活波/征召邀请。 */
-    public static final class UserAnySupportC2S {
-        public final boolean on;
-
-        public UserAnySupportC2S(boolean on) {
-            this.on = on;
-        }
-
-        public UserAnySupportC2S(FriendlyByteBuf buf) {
-            this(buf.readBoolean());
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeBoolean(on);
-        }
-
-        public static void handle(UserAnySupportC2S msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> com.ccnrcom.rp.character.CharacterService.onUserAnySupport(
-                            ctx.get().getSender(), msg.on));
-            ctx.get().setPacketHandled(true);
-        }
-    }
-
     /** 管理端操作：把自己的角色刷成指定职业（C2S，管理员）。 */
     public static final class AdminSelfProfessionC2S {
         public final String professionId;
@@ -371,30 +470,6 @@ public final class RpPackets {
         public static void handle(AdminSelfProfessionC2S msg, Supplier<NetworkEvent.Context> ctx) {
             ctx.get()
                     .enqueueWork(() -> com.ccnrcom.rp.character.CharacterService.onAdminSelfProfession(
-                            ctx.get().getSender(), msg.professionId));
-            ctx.get().setPacketHandled(true);
-        }
-    }
-
-    /** 管理端操作：把当前背包/护甲/副手（含 NBT）全量保存为所选职业 loadout（C2S，管理员）。 */
-    public static final class AdminProfessionSaveFullC2S {
-        public final String professionId;
-
-        public AdminProfessionSaveFullC2S(String professionId) {
-            this.professionId = professionId;
-        }
-
-        public AdminProfessionSaveFullC2S(FriendlyByteBuf buf) {
-            this(buf.readUtf(64));
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeUtf(professionId, 64);
-        }
-
-        public static void handle(AdminProfessionSaveFullC2S msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> com.ccnrcom.rp.character.CharacterService.onAdminSaveProfessionFull(
                             ctx.get().getSender(), msg.professionId));
             ctx.get().setPacketHandled(true);
         }
@@ -489,54 +564,6 @@ public final class RpPackets {
             ctx.get()
                     .enqueueWork(() -> com.ccnrcom.rp.character.CharacterService.onAdminTeleport(
                             ctx.get().getSender(), msg.x, msg.y, msg.z, msg.dim));
-            ctx.get().setPacketHandled(true);
-        }
-    }
-
-    /** 管理端操作：手动触发事件（C2S，管理员）。 */
-    public static final class AdminEventTriggerC2S {
-        public final String eventId;
-
-        public AdminEventTriggerC2S(String eventId) {
-            this.eventId = eventId;
-        }
-
-        public AdminEventTriggerC2S(FriendlyByteBuf buf) {
-            this(buf.readUtf(64));
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeUtf(eventId, 64);
-        }
-
-        public static void handle(AdminEventTriggerC2S msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> com.ccnrcom.rp.event.EventManager.onAdminTrigger(
-                            ctx.get().getSender(), msg.eventId));
-            ctx.get().setPacketHandled(true);
-        }
-    }
-
-    /** 管理端操作：手动召唤复活波（C2S，管理员）。 */
-    public static final class AdminWaveTriggerC2S {
-        public final String waveId;
-
-        public AdminWaveTriggerC2S(String waveId) {
-            this.waveId = waveId;
-        }
-
-        public AdminWaveTriggerC2S(FriendlyByteBuf buf) {
-            this(buf.readUtf(64));
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeUtf(waveId, 64);
-        }
-
-        public static void handle(AdminWaveTriggerC2S msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> com.ccnrcom.rp.spawn.SpawnFramework.onAdminTrigger(
-                            ctx.get().getSender(), msg.waveId));
             ctx.get().setPacketHandled(true);
         }
     }
@@ -643,172 +670,6 @@ public final class RpPackets {
         }
     }
 
-    /** 招募 offer（S2C）；kind=wave|conscript（区分复活波与征召，客户端展示不同标签）。groupId=本次触发的实例分组。 */
-    public static final class RecruitOfferS2C {
-        public final String offerId;
-        public final String groupId;
-        public final String charId;
-        public final String charName;
-        public final String professionId;
-        public final int initialTicks;
-        public final String waveId;
-        public final String kind;
-
-        public RecruitOfferS2C(
-                String offerId,
-                String groupId,
-                String charId,
-                String charName,
-                String professionId,
-                int initialTicks,
-                String waveId,
-                String kind) {
-            this.offerId = offerId;
-            this.groupId = groupId;
-            this.charId = charId;
-            this.charName = charName;
-            this.professionId = professionId;
-            this.initialTicks = initialTicks;
-            this.waveId = waveId;
-            this.kind = kind;
-        }
-
-        public RecruitOfferS2C(FriendlyByteBuf buf) {
-            this(
-                    buf.readUtf(64),
-                    buf.readUtf(64),
-                    buf.readUtf(256),
-                    buf.readUtf(64),
-                    buf.readUtf(64),
-                    buf.readInt(),
-                    buf.readUtf(64),
-                    buf.readUtf(16));
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeUtf(offerId, 64);
-            buf.writeUtf(groupId, 64);
-            buf.writeUtf(charId, 256);
-            buf.writeUtf(charName, 64);
-            buf.writeUtf(professionId, 64);
-            buf.writeInt(initialTicks);
-            buf.writeUtf(waveId, 64);
-            buf.writeUtf(kind, 16);
-        }
-
-        public static void handle(RecruitOfferS2C msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
-                            net.minecraftforge.api.distmarker.Dist.CLIENT,
-                            () -> () -> com.ccnrcom.rp.client.ClientPacketHandlers.onRecruitOffer(msg)));
-            ctx.get().setPacketHandled(true);
-        }
-    }
-
-    /** 招募已加入名单（S2C）：某一触发实例的整波已加入玩家（含展示用 id 与目标数）。服务端在有人接受/离服/结算时推送。 */
-    public static final class RecruitRosterS2C {
-        public final String groupId;
-        public final String waveId;
-        public final int target;
-        public final java.util.List<RosterEntry> entries;
-
-        public RecruitRosterS2C(String groupId, String waveId, int target, java.util.List<RosterEntry> entries) {
-            this.groupId = groupId;
-            this.waveId = waveId;
-            this.target = target;
-            this.entries = entries;
-        }
-
-        public RecruitRosterS2C(FriendlyByteBuf buf) {
-            this.groupId = buf.readUtf(64);
-            this.waveId = buf.readUtf(64);
-            this.target = buf.readInt();
-            int n = buf.readInt();
-            java.util.ArrayList<RosterEntry> list = new java.util.ArrayList<>(n);
-            for (int i = 0; i < n; i++) {
-                list.add(new RosterEntry(buf.readUtf(256), buf.readUtf(64), buf.readUtf(64)));
-            }
-            this.entries = list;
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeUtf(groupId, 64);
-            buf.writeUtf(waveId, 64);
-            buf.writeInt(target);
-            buf.writeInt(entries.size());
-            for (RosterEntry e : entries) {
-                buf.writeUtf(e.charId(), 256);
-                buf.writeUtf(e.charName(), 64);
-                buf.writeUtf(e.professionId(), 64);
-            }
-        }
-
-        public static void handle(RecruitRosterS2C msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
-                            net.minecraftforge.api.distmarker.Dist.CLIENT,
-                            () -> () -> com.ccnrcom.rp.client.ClientPacketHandlers.onRecruitRoster(msg)));
-            ctx.get().setPacketHandled(true);
-        }
-
-        /** 已加入名单条目（网络传输 DTO）。 */
-        public record RosterEntry(String charId, String charName, String professionId) {}
-    }
-
-    /** 激活事件横幅（S2C）。 */
-    public static final class EventStateS2C {
-        public final String payload;
-
-        public EventStateS2C(String payload) {
-            this.payload = payload;
-        }
-
-        public EventStateS2C(FriendlyByteBuf buf) {
-            this(buf.readUtf(8192));
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeUtf(payload, 8192);
-        }
-
-        public static void handle(EventStateS2C msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
-                            net.minecraftforge.api.distmarker.Dist.CLIENT,
-                            () -> () -> com.ccnrcom.rp.client.ClientPacketHandlers.onEventState(msg.payload)));
-            ctx.get().setPacketHandled(true);
-        }
-    }
-
-    /**
-     * 对局状态（S2C）：当前模式 / 当前阶段 / 两种计时 / 激活事件及其**展示三件套**（显示名·描述·图标）。
-     * 供背包界面左侧「对局状态」面板与顶部事件横幅渲染——它们不再只显示内部 id。
-     * 计时以「剩余毫秒 + 服务端当前时间」下发，客户端本地倒数，避免每秒发包与两端时钟偏差。
-     */
-    public static final class MatchStateS2C {
-        public final String payload;
-
-        public MatchStateS2C(String payload) {
-            this.payload = payload;
-        }
-
-        public MatchStateS2C(FriendlyByteBuf buf) {
-            this(buf.readUtf(32768));
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeUtf(payload, 32768);
-        }
-
-        public static void handle(MatchStateS2C msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
-                            net.minecraftforge.api.distmarker.Dist.CLIENT,
-                            () -> () -> com.ccnrcom.rp.client.ClientPacketHandlers.onMatchState(msg.payload)));
-            ctx.get().setPacketHandled(true);
-        }
-    }
-
     /** 管理器状态（S2C）。 */
     public static final class ManagerStateS2C {
         public final String payload;
@@ -859,42 +720,6 @@ public final class RpPackets {
         }
     }
 
-    /** 征召兵身份状态（S2C）：部署征召兵时下发在场身份，阵亡/结束时下发空串清除（征召兵不在角色库，HUD 靠此显示）。 */
-    public static final class ConscriptStateS2C {
-        public final String payload;
-
-        public ConscriptStateS2C(String payload) {
-            this.payload = payload;
-        }
-
-        public ConscriptStateS2C(FriendlyByteBuf buf) {
-            this(buf.readUtf(512));
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeUtf(payload, 512);
-        }
-
-        public static void handle(ConscriptStateS2C msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
-                            net.minecraftforge.api.distmarker.Dist.CLIENT,
-                            () -> () -> com.ccnrcom.rp.client.ClientPacketHandlers.onConscriptState(msg.payload)));
-            ctx.get().setPacketHandled(true);
-        }
-    }
-
-    /**
-     * 用户经验/等级更新（S2C，经验随用户走）。
-     *
-     * <p><b>{@code levelKnown} 是这套字段的核心</b>：等级要由数据服务（CCNR-Data）确认后才算数，
-     * 未确认（未连接 / 上报还没回来 / 被拒绝）时为 {@code false}，此时 {@code level} 与
-     * {@code levelProgress} 都没有意义，界面**不得显示任何等级**。
-     *
-     * <p>为什么不再让客户端自己按曲线算：那会让「显示的等级」与「账上确认的等级」成为两个来源，
-     * 漂移的表现是玩家看到 7 级而库里是 6 级。曲线留在服务端，{@code levelProgress}
-     * （当前等级内的进度 0..1）也由服务端算好，客户端只画。
-     */
     public static final class UserXpS2C {
         public final long xp;
         public final int level;
@@ -975,55 +800,6 @@ public final class RpPackets {
                     .enqueueWork(() -> net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
                             net.minecraftforge.api.distmarker.Dist.CLIENT,
                             () -> () -> com.ccnrcom.rp.client.ClientPacketHandlers.onXpSettleAnim(msg.payload)));
-            ctx.get().setPacketHandled(true);
-        }
-    }
-
-    /** 经验规则集（S2C）：JSON {version, rules:[...]}，管理面板「经验规则」页展示。 */
-    public static final class RulesStateS2C {
-        public final String payload;
-
-        public RulesStateS2C(String payload) {
-            this.payload = payload;
-        }
-
-        public RulesStateS2C(FriendlyByteBuf buf) {
-            this(buf.readUtf(16384));
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeUtf(payload, 16384);
-        }
-
-        public static void handle(RulesStateS2C msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> net.minecraftforge.fml.DistExecutor.unsafeRunWhenOn(
-                            net.minecraftforge.api.distmarker.Dist.CLIENT,
-                            () -> () -> com.ccnrcom.rp.client.ClientPacketHandlers.onRulesState(msg.payload)));
-            ctx.get().setPacketHandled(true);
-        }
-    }
-
-    /** 经验规则编辑（C2S）：{action: add|update|remove|toggle, rule: {...}|id}；服务端校验+落盘+回执。 */
-    public static final class RuleEditC2S {
-        public final String payload;
-
-        public RuleEditC2S(String payload) {
-            this.payload = payload;
-        }
-
-        public RuleEditC2S(FriendlyByteBuf buf) {
-            this(buf.readUtf(8192));
-        }
-
-        public void encode(FriendlyByteBuf buf) {
-            buf.writeUtf(payload, 8192);
-        }
-
-        public static void handle(RuleEditC2S msg, Supplier<NetworkEvent.Context> ctx) {
-            ctx.get()
-                    .enqueueWork(() -> com.ccnrcom.rp.experience.ExperienceService.onRuleEdit(
-                            ctx.get().getSender(), msg.payload));
             ctx.get().setPacketHandled(true);
         }
     }

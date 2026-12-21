@@ -1,0 +1,22 @@
+{
+  "ccnr_menu.screen.title": "CCNR 主選單",
+  "ccnr_menu.command.reloaded": "選單配置已重新載入：背景 %s，警告 %s 條（詳情見 /ccnr_menu status）",
+  "ccnr_menu.command.status.header": "=== CCNR-Menu 狀態 ===",
+  "ccnr_menu.command.status.no_warnings": "  配置沒有警告。",
+  "ccnr_menu.command.status.warnings": "  配置警告 %s 條：",
+  "ccnr_menu.example.subtitle": "生存 · 劇情 · 戰術配合",
+  "ccnr_menu.command.reset_ok": "選單配置已恢復為內建預設（原檔案已備份為 menu.json.bak）",
+  "ccnr_menu.command.reset_failed": "恢復預設失敗（寫檔案出錯，詳見日誌）",
+  "ccnr_menu.log.action": "選單動作 %s",
+  "ccnr_menu.log.joining": "正在連線 %s",
+  "ccnr_menu.log.joined": "已加入 %s",
+  "ccnr_menu.log.disconnected": "連線已關閉",
+  "ccnr_menu.log.loading_world": "正在載入世界資料",
+  "ccnr_menu.log.quit": "正在退出遊戲",
+  "ccnr_menu.log.opening": "開啟 %s",
+  "ccnr_menu.log.singleplayer": "單機世界",
+  "ccnr_menu.home.connect": "進入伺服器",
+  "ccnr_menu.home.single": "單人遊戲",
+  "ccnr_menu.home.settings": "設定",
+  "ccnr_menu.home.quit": "退出遊戲"
+}

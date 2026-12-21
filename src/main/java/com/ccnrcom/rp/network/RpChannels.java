@@ -14,7 +14,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 
 /** ccnr_rp:main 通道与消息注册（P3 起）。协议版本不匹配时两端自动降级禁用联动。 */
 public final class RpChannels {
-    public static final String PROTOCOL_VERSION = "1";
+    public static final String PROTOCOL_VERSION = "5";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation("ccnr_rp", "main"),
@@ -62,26 +62,7 @@ public final class RpChannels {
                 .decoder(RpPackets.AnimationPlayS2C::new)
                 .consumerNetworkThread(RpPackets.AnimationPlayS2C::handle)
                 .add();
-        CHANNEL.messageBuilder(RpPackets.RecruitOfferS2C.class, id++, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(RpPackets.RecruitOfferS2C::encode)
-                .decoder(RpPackets.RecruitOfferS2C::new)
-                .consumerNetworkThread(RpPackets.RecruitOfferS2C::handle)
-                .add();
-        CHANNEL.messageBuilder(RpPackets.RecruitRosterS2C.class, id++, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(RpPackets.RecruitRosterS2C::encode)
-                .decoder(RpPackets.RecruitRosterS2C::new)
-                .consumerNetworkThread(RpPackets.RecruitRosterS2C::handle)
-                .add();
-        CHANNEL.messageBuilder(RpPackets.RecruitAnswerC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(RpPackets.RecruitAnswerC2S::encode)
-                .decoder(RpPackets.RecruitAnswerC2S::new)
-                .consumerNetworkThread(RpPackets.RecruitAnswerC2S::handle)
-                .add();
-        CHANNEL.messageBuilder(RpPackets.RecruitPickCharacterC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(RpPackets.RecruitPickCharacterC2S::encode)
-                .decoder(RpPackets.RecruitPickCharacterC2S::new)
-                .consumerNetworkThread(RpPackets.RecruitPickCharacterC2S::handle)
-                .add();
+
         CHANNEL.messageBuilder(RpPackets.DeployPositionC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(RpPackets.DeployPositionC2S::encode)
                 .decoder(RpPackets.DeployPositionC2S::new)
@@ -127,41 +108,25 @@ public final class RpChannels {
                 .decoder(RpPackets.ManagerImpactS2C::new)
                 .consumerNetworkThread(RpPackets.ManagerImpactS2C::handle)
                 .add();
-        CHANNEL.messageBuilder(RpPackets.EventStateS2C.class, id++, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(RpPackets.EventStateS2C::encode)
-                .decoder(RpPackets.EventStateS2C::new)
-                .consumerNetworkThread(RpPackets.EventStateS2C::handle)
-                .add();
+
         CHANNEL.messageBuilder(RpPackets.ErrorS2C.class, id++, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(RpPackets.ErrorS2C::encode)
                 .decoder(RpPackets.ErrorS2C::new)
                 .consumerNetworkThread(RpPackets.ErrorS2C::handle)
                 .add();
-        CHANNEL.messageBuilder(RpPackets.UserAnySupportC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(RpPackets.UserAnySupportC2S::encode)
-                .decoder(RpPackets.UserAnySupportC2S::new)
-                .consumerNetworkThread(RpPackets.UserAnySupportC2S::handle)
-                .add();
+
         CHANNEL.messageBuilder(RpPackets.UserXpS2C.class, id++, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(RpPackets.UserXpS2C::encode)
                 .decoder(RpPackets.UserXpS2C::new)
                 .consumerNetworkThread(RpPackets.UserXpS2C::handle)
                 .add();
-        CHANNEL.messageBuilder(RpPackets.ConscriptStateS2C.class, id++, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(RpPackets.ConscriptStateS2C::encode)
-                .decoder(RpPackets.ConscriptStateS2C::new)
-                .consumerNetworkThread(RpPackets.ConscriptStateS2C::handle)
-                .add();
+
         CHANNEL.messageBuilder(RpPackets.AdminSelfProfessionC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(RpPackets.AdminSelfProfessionC2S::encode)
                 .decoder(RpPackets.AdminSelfProfessionC2S::new)
                 .consumerNetworkThread(RpPackets.AdminSelfProfessionC2S::handle)
                 .add();
-        CHANNEL.messageBuilder(RpPackets.AdminProfessionSaveFullC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(RpPackets.AdminProfessionSaveFullC2S::encode)
-                .decoder(RpPackets.AdminProfessionSaveFullC2S::new)
-                .consumerNetworkThread(RpPackets.AdminProfessionSaveFullC2S::handle)
-                .add();
+        id++; // 保留已退役的消息编号。
         CHANNEL.messageBuilder(RpPackets.AdminFactionSpawnC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
                 .encoder(RpPackets.AdminFactionSpawnC2S::encode)
                 .decoder(RpPackets.AdminFactionSpawnC2S::new)
@@ -177,16 +142,7 @@ public final class RpChannels {
                 .decoder(RpPackets.AdminTeleportC2S::new)
                 .consumerNetworkThread(RpPackets.AdminTeleportC2S::handle)
                 .add();
-        CHANNEL.messageBuilder(RpPackets.AdminEventTriggerC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(RpPackets.AdminEventTriggerC2S::encode)
-                .decoder(RpPackets.AdminEventTriggerC2S::new)
-                .consumerNetworkThread(RpPackets.AdminEventTriggerC2S::handle)
-                .add();
-        CHANNEL.messageBuilder(RpPackets.AdminWaveTriggerC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(RpPackets.AdminWaveTriggerC2S::encode)
-                .decoder(RpPackets.AdminWaveTriggerC2S::new)
-                .consumerNetworkThread(RpPackets.AdminWaveTriggerC2S::handle)
-                .add();
+
         CHANNEL.messageBuilder(RpPackets.AssetManifestS2C.class, id++, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(RpPackets.AssetManifestS2C::encode)
                 .decoder(RpPackets.AssetManifestS2C::new)
@@ -247,16 +203,6 @@ public final class RpChannels {
                 .decoder(RpPackets.XpSettleAnimS2C::new)
                 .consumerNetworkThread(RpPackets.XpSettleAnimS2C::handle)
                 .add();
-        CHANNEL.messageBuilder(RpPackets.RulesStateS2C.class, id++, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(RpPackets.RulesStateS2C::encode)
-                .decoder(RpPackets.RulesStateS2C::new)
-                .consumerNetworkThread(RpPackets.RulesStateS2C::handle)
-                .add();
-        CHANNEL.messageBuilder(RpPackets.RuleEditC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
-                .encoder(RpPackets.RuleEditC2S::encode)
-                .decoder(RpPackets.RuleEditC2S::new)
-                .consumerNetworkThread(RpPackets.RuleEditC2S::handle)
-                .add();
         CHANNEL.messageBuilder(RpPackets.FactionGraphOpenS2C.class, id++, NetworkDirection.PLAY_TO_CLIENT)
                 .encoder(RpPackets.FactionGraphOpenS2C::encode)
                 .decoder(RpPackets.FactionGraphOpenS2C::new)
@@ -267,10 +213,22 @@ public final class RpChannels {
                 .decoder(RpPackets.RelationEditC2S::new)
                 .consumerNetworkThread(RpPackets.RelationEditC2S::handle)
                 .add();
-        CHANNEL.messageBuilder(RpPackets.MatchStateS2C.class, id++, NetworkDirection.PLAY_TO_CLIENT)
-                .encoder(RpPackets.MatchStateS2C::encode)
-                .decoder(RpPackets.MatchStateS2C::new)
-                .consumerNetworkThread(RpPackets.MatchStateS2C::handle)
+
+        // 协议 v3 的武器库编辑包携带分类。
+        CHANNEL.messageBuilder(RpPackets.ProfileC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(RpPackets.ProfileC2S::encode)
+                .decoder(RpPackets.ProfileC2S::new)
+                .consumerNetworkThread(RpPackets.ProfileC2S::handle)
+                .add();
+        CHANNEL.messageBuilder(RpPackets.ArmoryDeployC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(RpPackets.ArmoryDeployC2S::encode)
+                .decoder(RpPackets.ArmoryDeployC2S::new)
+                .consumerNetworkThread(RpPackets.ArmoryDeployC2S::handle)
+                .add();
+        CHANNEL.messageBuilder(RpPackets.ArmoryEditC2S.class, id++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(RpPackets.ArmoryEditC2S::encode)
+                .decoder(RpPackets.ArmoryEditC2S::new)
+                .consumerNetworkThread(RpPackets.ArmoryEditC2S::handle)
                 .add();
     }
 

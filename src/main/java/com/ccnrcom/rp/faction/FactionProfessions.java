@@ -4,15 +4,18 @@
  */
 package com.ccnrcom.rp.faction;
 
-import com.ccnrcom.rp.profession.ProfessionJson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /** factions.json 中"professions"段的读写（P2）。 */
 public final class FactionProfessions {
+
+    public record ArmoryEntry(String id, String name, int slot, String item, int count, String nbt, String category) {}
 
     private FactionProfessions() {}
 
@@ -43,7 +46,6 @@ public final class FactionProfessions {
             String factionId,
             boolean selfDeploy,
             int unlockLevel,
-            JsonObject loadout,
             String music,
             String profile,
             String cmdcamScene,
@@ -56,9 +58,6 @@ public final class FactionProfessions {
         }
         if (!factionExists.test(factionId)) {
             errors.add("未知阵营: " + factionId);
-        }
-        if (loadout != null) {
-            errors.addAll(ProfessionJson.validate(loadout));
         }
         if (!errors.isEmpty()) {
             return errors;
@@ -82,7 +81,6 @@ public final class FactionProfessions {
         picked.addProperty("factionId", factionId);
         picked.addProperty("selfDeploy", selfDeploy);
         picked.addProperty("unlockLevel", Math.max(0, unlockLevel));
-        picked.add("loadout", loadout == null ? ProfessionJson.emptyLoadout() : loadout);
         if (music != null && !music.isBlank()) {
             picked.addProperty("music", music);
         } else {
@@ -214,10 +212,63 @@ public final class FactionProfessions {
         }
     }
 
-    public static JsonObject loadout(JsonObject def) {
-        return def.has("loadout") && def.get("loadout").isJsonObject()
-                ? def.getAsJsonObject("loadout")
-                : ProfessionJson.emptyLoadout();
+    /** 可选军械条目。每个条目都是职业定义的一部分，客户端只能回传 id。 */
+    public static List<ArmoryEntry> armory(JsonObject def) {
+        List<ArmoryEntry> out = new ArrayList<>();
+        if (def == null || !def.has("armory") || !def.get("armory").isJsonArray()) return out;
+        for (var e : def.getAsJsonArray("armory")) {
+            if (!e.isJsonObject()) continue;
+            var o = e.getAsJsonObject();
+            String id = str(o, "id", "");
+            String item = str(o, "item", "");
+            int slot = intValue(o, "slot", -1);
+            int count = intValue(o, "count", 1);
+            if (!id.isBlank()
+                    && id.length() <= 64
+                    && !item.isBlank()
+                    && slot >= 0
+                    && slot <= 40
+                    && count >= 1
+                    && count <= 64) {
+                out.add(new ArmoryEntry(
+                        id,
+                        str(o, "name", id),
+                        slot,
+                        item,
+                        count,
+                        o.has("nbt") ? str(o, "nbt", "") : null,
+                        com.ccnrcom.rp.profession.ArmoryCategory.of(o)));
+            }
+        }
+        return out;
+    }
+
+    /** 校验选择未过期、无重复条目、无重复槽位，并返回选中条目。 */
+    public static Optional<List<ArmoryEntry>> selectedArmory(JsonObject def, List<String> choices) {
+        if (choices == null || choices.isEmpty()) return Optional.of(List.of());
+        if (choices.size() > 41) return Optional.empty();
+        var available = new java.util.HashMap<String, ArmoryEntry>();
+        for (var entry : armory(def)) {
+            if (available.putIfAbsent(entry.id(), entry) != null) return Optional.empty();
+        }
+        Set<String> ids = new HashSet<>();
+        Set<Integer> slots = new HashSet<>();
+        List<ArmoryEntry> out = new ArrayList<>();
+        for (String id : choices) {
+            if (id == null || !ids.add(id)) return Optional.empty();
+            ArmoryEntry found = available.get(id);
+            if (found == null || !slots.add(found.slot())) return Optional.empty();
+            out.add(found);
+        }
+        return Optional.of(out);
+    }
+
+    private static int intValue(JsonObject o, String key, int fallback) {
+        try {
+            return o.has(key) ? o.get(key).getAsInt() : fallback;
+        } catch (Exception e) {
+            return fallback;
+        }
     }
 
     public static List<JsonObject> all(JsonObject root) {
@@ -240,7 +291,6 @@ public final class FactionProfessions {
             String factionId,
             boolean selfDeploy,
             int unlockLevel,
-            JsonObject loadout,
             String music,
             String profile,
             String cmdcamScene,
@@ -249,15 +299,13 @@ public final class FactionProfessions {
 
     /**
      * 解析管理面板职业表单的保存参数：payload（表单输出）未携带的字段从现有定义继承——
-     * 自部署开关 / 装备 loadout / 无线电禁用不在表单内，缺省继承原值，防止保存把原数据清空
-     * （保存 = 表单输出覆盖到原数据上，而不是整条重建）。existing 为 null（新建）时
-     * loadout 返回 null（upsert 落空装备），开关回退 false。
+     * 自部署开关和无线电禁用不在表单内，缺省继承原值，防止保存把原数据清空
+     * （保存 = 表单输出覆盖到原数据上，而不是整条重建）。existing 为 null（新建）时开关回退 false。
      */
     public static ProfessionSave resolveSave(JsonObject payload, JsonObject existing) {
         boolean selfDeploy = payload.has("selfDeploy")
                 ? payload.get("selfDeploy").getAsBoolean()
                 : existing != null && selfDeploy(existing);
-        JsonObject loadout = existing != null ? loadout(existing) : null;
         JsonObject radio =
                 payload.has("radio") && payload.get("radio").isJsonObject() ? payload.getAsJsonObject("radio") : null;
         boolean radioDisabled = payload.has("radioDisabled")
@@ -269,7 +317,6 @@ public final class FactionProfessions {
                 str(payload, "factionId", existing == null ? "" : factionId(existing)),
                 selfDeploy,
                 unlockLevel(payload),
-                loadout,
                 str(payload, "music", ""),
                 str(payload, "profile", ""),
                 str(payload, "cmdcamScene", ""),

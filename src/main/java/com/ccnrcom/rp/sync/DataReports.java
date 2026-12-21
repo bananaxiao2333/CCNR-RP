@@ -7,35 +7,7 @@ package com.ccnrcom.rp.sync;
 import com.ccnrcom.rp.CCNRRPMod;
 import java.util.function.Consumer;
 
-/**
- * 对局事件上报的门面（**MC 感知**，与 MC 无关的 {@link DataLink} 分开放）。
- *
- * <h2>为什么要有这一层</h2>
- * {@link DataLink} 刻意不 import 任何 Minecraft 类型，因此它拿不到 {@code CCNRRPMod.data}。
- * 这一层就干一件事：把「数据链路没装好就静默跳过」这个判断收在一处，让调用点是一行。
- *
- * <p>「静默跳过」是刻意的：事件上报是**旁路**。模组启动顺序（服务实例还没装配）、
- * 配置关闭、链路建不起来——任何一种都不该让击杀/阵亡/阶段推进这些主流程受影响。
- * 反过来，数据对不对则是另一回事：确认不了的值界面就不显示（见 {@link RemoteProfiles}）。
- *
- * <h2>签名里为什么一个 protobuf 类型都没有（2.27.0 崩溃的修复）</h2>
- * 曾经的签名是 {@code event(EventKind, String, Consumer<RecordEventRequest.Builder>)}。
- * 那让**每一个调用点**都必须先解析 protobuf 类才能执行到这里 —— 于是上面那句
- * 「{@code data == null} 就静默跳过」根本轮不到执行，普通 jar（不含嵌套依赖）
- * 在第一次阶段推进时直接崩掉：
- *
- * <pre>
- * java.lang.NoClassDefFoundError: com/google/protobuf/ProtocolMessageEnum
- *   at com.ccnrcom.rp.event.EventManager.evaluateAll(EventManager.java:361)
- *   at com.ccnrcom.rp.event.EventManager.onServerTick(EventManager.java:329)
- * </pre>
- *
- * <p>现在调用点只说两种**语言自带的类型**：{@code String}（种类，取值见 {@link EventKinds}）
- * 与 {@link EventPayload}（一个只有字符串 setter 的接口）。通信类型全部收敛在
- * {@link DataLink} 内部，而 {@code DataLink} 只在探测通过之后才被构造。
- * 这条约束不是靠自觉：{@code ProtoIsolationTest} 会扫描编译产物，任何「必然会加载的类」
- * 一旦引用 {@code com.ccnrcom.rp.data.grpc.v1} 或 {@code io.grpc} 就构建失败。
- */
+/** 服务端存档中的事件与结算记录。 */
 public final class DataReports {
 
     private DataReports() {}
@@ -75,35 +47,12 @@ public final class DataReports {
         data.recordSettlement(draft, onAck);
     }
 
-    /**
-     * 拉一次玩家档案（登录时刷新等级显示用）。取不到就 {@link RemoteProfiles#forget}——界面不显示等级。
-     *
-     * @param onOk 成功回调（主线程）；可为 null
-     */
-    public static void fetchPlayer(String uuid, Runnable onOk) {
-        DataLink data = CCNRRPMod.data;
-        if (data == null) {
-            return;
-        }
-        data.fetchPlayer(uuid, onOk);
-    }
-
-    /**
-     * 这个玩家**被数据服务确认过**的档案；没有则 null（界面据此不显示等级）。
-     *
-     * <p>为什么要在这里开个口子，而不是让调用方写 {@code CCNRRPMod.data.profiles().get(...)}：
-     * 那样调用点就得引用 {@link DataLink} 类型。它虽然本身不带 protobuf，但它是**唯一**
-     * 允许接触通信类型的类——把「谁能碰它」收窄到本门面，静态门禁才守得住
-     * （{@code ProtoIsolationTest}）。
-     */
     public static RemoteProfiles.Snapshot confirmedProfile(String uuid) {
-        DataLink data = CCNRRPMod.data;
-        return data == null ? null : data.profiles().get(uuid);
+        var users = CCNRRPMod.users;
+        return users == null ? null : new RemoteProfiles.Snapshot(users.userXp(uuid), users.level(uuid));
     }
 
-    /** 这个玩家是否有**被确认过**的档案（与 {@link #confirmedProfile} 同一判据的两个问法）。 */
     public static boolean profileKnown(String uuid) {
-        DataLink data = CCNRRPMod.data;
-        return data != null && data.profiles().known(uuid);
+        return CCNRRPMod.users != null;
     }
 }

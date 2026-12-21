@@ -11,7 +11,7 @@ import net.minecraft.network.chat.Component;
 
 /**
  * 右下角状态栏 HUD：每行 = 方形图标 + 等宽长方形（进度条或文字，由配置决定）。
- * 行：职位（等级进度）/ 阵营（背景=阵营颜色）/ 血量（百分比）。全部可在管理器设置。
+ * 行：职位（等级进度）/ 阵营（进度条使用阵营色）/ 血量（百分比）。全部可在管理器设置。
  * 非存活（观察模式/死亡，含角色库为空）时套用一个状态：职业=观察者、阵营=观察模式、血量=不适用。
  */
 public final class StatusHud {
@@ -30,31 +30,26 @@ public final class StatusHud {
 
     /** 刚入服 5 秒常驻覆盖层：仅入服后 5 秒内渲染（其余时间仅背包界面显示，见 onScreenRender）。 */
     public static void renderJoinOverlay(GuiGraphics g, int w, int h) {
+        if (Minecraft.getInstance().screen instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen) {
+            return; // 背包在 ScreenEvent.Render.Post 单独绘制。
+        }
         if (joinMs == 0 || System.currentTimeMillis() - joinMs > JOIN_DISPLAY_MS) {
             return;
         }
         render(g, w, h);
     }
 
-    /** 常驻覆盖层：右下角逐行结算（绿加/红减），无需打开背包即可见。 */
-    public static void renderXpOverlay(GuiGraphics g, int w, int h) {
-        if (CinematicController.active() || Minecraft.getInstance().player == null) {
-            return;
-        }
-        int rowW = 178;
-        int iconS = 18;
-        int barH = 16;
-        int rowGap = 4;
-        int margin = 10;
-        int px = w - rowW - margin;
-        int py = h - margin - (barH * 3 + rowGap * 2) - 12;
+    static final int PANEL_HEIGHT = 76;
+
+    static int panelWidth(int width) {
+        return Math.min(184, Math.max(56, (width - 176) / 2 - 16));
     }
 
     public static void render(GuiGraphics g, int w, int h) {
         if (!ClientCharacterState.settingBool("hudEnabled", true)) {
             return;
         }
-        // 入场电影（黑屏）期间隐藏 HUD——层低于黑屏
+        // 入场电影黑屏期间隐藏 HUD。
         if (CinematicController.active()) {
             return;
         }
@@ -62,38 +57,34 @@ public final class StatusHud {
         if (mc.player == null) {
             return;
         }
-        // 用户级身份（v2）：职位/阵营均取自用户档案；征召兵在场时按征召编制显示
-        JsonObject conscript = ClientCharacterState.conscript();
         boolean alive = ClientCharacterState.isDeployed();
-        boolean conscriptAlive = conscript != null;
-        String profName = conscriptAlive
-                ? professionNameById(str(conscript, "professionId"))
-                : (alive
-                        ? professionNameById(ClientCharacterState.userProfessionId())
-                        : Component.translatable("ccnr_rp.hud.observer").getString());
-        int profColor = (alive || conscriptAlive) ? RpTheme.CYAN : RpTheme.STATUS_OBSERVING;
-        JsonObject faction =
-                factionById(conscriptAlive ? str(conscript, "factionId") : ClientCharacterState.userFactionId());
-        String facName = (alive || conscriptAlive)
-                ? (faction == null
-                        ? (conscriptAlive ? str(conscript, "factionId") : ClientCharacterState.userFactionId())
-                        : str(faction, "name"))
+        String profName = (alive
+                ? professionNameById(ClientCharacterState.userProfessionId())
+                : Component.translatable("ccnr_rp.hud.observer").getString());
+        int profColor = alive ? RpTheme.CYAN : RpTheme.STATUS_OBSERVING;
+        JsonObject faction = factionById(ClientCharacterState.userFactionId());
+        String facName = alive
+                ? (faction == null ? (ClientCharacterState.userFactionId()) : str(faction, "name"))
                 : Component.translatable("ccnr_rp.hud.observe_mode").getString();
-        int facColor = (alive || conscriptAlive)
+        int facColor = alive
                 ? (faction == null ? RpTheme.CYAN_DIM : parseColor(str(faction, "color"), RpTheme.CYAN_DIM))
                 : RpTheme.STATUS_OBSERVING;
         float health = mc.player.getHealth();
         float maxHealth = mc.player.getMaxHealth();
         int healthPct = maxHealth <= 0 ? 0 : Math.round(health / maxHealth * 100f);
 
-        int rowW = 178;
-        int iconS = 18;
-        int barW = rowW - iconS - 4;
+        int rowW = mc.screen instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen
+                ? panelWidth(w)
+                : Math.min(184, w - 16);
+        int iconS = 16;
+        int barW = rowW - 32;
         int barH = 16;
-        int rowGap = 4;
-        int margin = 10;
-        int px = w - rowW - margin;
-        int py = h - margin - (barH * 3 + rowGap * 2) - 12;
+        int rowGap = 6;
+        int px = w - rowW - 8;
+        int py = h - PANEL_HEIGHT - 8;
+        RpTheme.hudCard(g, px, py, px + rowW, py + PANEL_HEIGHT, RpTheme.PANEL_BORDER);
+        px += 6;
+        py += 8;
 
         int rowY = py;
         // 职位
@@ -109,7 +100,7 @@ public final class StatusHud {
                 ClientCharacterState.settingBool("hudProfessionText", true),
                 alive ? levelProgress() : 0f,
                 profColor);
-        // 阵营（背景=阵营颜色）
+        // 阵营（进度条使用阵营色）
         rowY += barH + rowGap;
         RpIcons.factionBadge(g, px + iconS / 2, rowY + barH / 2, iconS / 2 - 1, faction, false);
         drawRow(
@@ -170,20 +161,24 @@ public final class StatusHud {
             float fill,
             int color) {
         int bx = px + iconS + 4;
-        // 槽
-        RpRoundRect.outlined(g, bx, y, bx + barW, y + barH, 3f, RpTheme.PANEL_BORDER_BRIGHT, RpTheme.SURFACE_INSET);
-        int fillPx = Math.max(0, Math.min(barW - 2, Math.round(fill * (barW - 2))));
         var font = Minecraft.getInstance().font;
+        int textY = y + (barH - font.lineHeight) / 2;
         if (textMode) {
-            // 文字模式：底部用颜色细线点缀
-            g.fill(bx + 1, y + barH - 3, bx + barW - 1, y + barH - 2, color);
-            g.drawString(font, label, bx + 4, y + (barH - 8) / 2 + 1, RpTheme.TEXT_PRIMARY, true);
-        } else {
-            g.fill(bx + 1, y + 1, bx + 1 + fillPx, y + barH - 1, color);
-            String pct = Math.round(fill * 100f) + "%";
-            // 亮色填充条上的文字必须用反白色（白条白字不可读）
-            g.drawString(font, pct, bx + (barW - font.width(pct)) / 2, y + (barH - 8) / 2 + 1, RpTheme.ACCENT_TEXT);
+            g.drawString(font, RpTheme.clip(font, label, barW), bx, textY, RpTheme.TEXT_PRIMARY, false);
+            return;
         }
+        // 将读数放在进度条外，任意阵营色和填充比例都不影响文字对比度。
+        String pct = Math.round(fill * 100f) + "%";
+        int numberX = bx + barW - font.width(pct);
+        int trackW = numberX - bx - 6;
+        if (trackW >= 8) {
+            int fillPx = Math.max(0, Math.min(trackW, Math.round(trackW * fill)));
+            RpRoundRect.fill(g, bx, y + 6, bx + trackW, y + 10, 2f, RpTheme.PANEL_BORDER);
+            if (fillPx > 0) {
+                RpRoundRect.fill(g, bx, y + 6, bx + fillPx, y + 10, 2f, color);
+            }
+        }
+        g.drawString(font, pct, numberX, textY, RpTheme.TEXT_PRIMARY, false);
     }
 
     private static String professionNameById(String pid) {
@@ -211,20 +206,10 @@ public final class StatusHud {
         return null;
     }
 
-    private static int tierOf(JsonObject f) {
-        try {
-            return f != null && f.has("tier")
-                    ? Math.max(1, Math.min(3, f.get("tier").getAsInt()))
-                    : 2;
-        } catch (Exception e) {
-            return 2;
-        }
-    }
-
     /**
      * 等级进度（0..1）：**直接取服务端算好的值**。
      *
-     * <p>以前这里用下发的 levelBase/levelPow 在客户端自己算 —— 那是等级在三个地方各算一遍的
+     * <p>以前这里用下发的 levelBase/levelPow 在客户端自己算，那是等级在三个地方各算一遍的
      * 第三处（见 CCNR-Data docs/04 §3.2）。现在曲线与进度都只在服务端算，客户端没有算它的材料，
      * 也就不会再出现"客户端算出来的等级与服务端确认的不一致"。
      *

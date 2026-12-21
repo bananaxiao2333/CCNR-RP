@@ -57,16 +57,4 @@ class StatusMachineTest {
         assertFalse(StatusMachine.selfDeployable(CharacterStatus.ALIVE, true));
         assertFalse(StatusMachine.selfDeployable(CharacterStatus.DEAD, true));
     }
-
-    @Test
-    void waveEligibleRules() {
-        // 阴间池：DEAD 恒可被复活波选中
-        assertTrue(StatusMachine.waveEligible(CharacterStatus.DEAD, true));
-        assertTrue(StatusMachine.waveEligible(CharacterStatus.DEAD, false));
-        // 阳间池：仅非自部署类型的观察者
-        assertTrue(StatusMachine.waveEligible(CharacterStatus.OBSERVING, false));
-        assertFalse(StatusMachine.waveEligible(CharacterStatus.OBSERVING, true));
-        // 在场角色不可重复部署
-        assertFalse(StatusMachine.waveEligible(CharacterStatus.ALIVE, false));
-    }
 }

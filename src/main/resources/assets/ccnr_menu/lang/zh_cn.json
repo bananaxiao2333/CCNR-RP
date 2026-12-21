@@ -1,0 +1,22 @@
+{
+  "ccnr_menu.screen.title": "CCNR 主菜单",
+  "ccnr_menu.command.reloaded": "菜单配置已重新加载：背景 %s，警告 %s 条（详情见 /ccnr_menu status）",
+  "ccnr_menu.command.status.header": "=== CCNR-Menu 状态 ===",
+  "ccnr_menu.command.status.no_warnings": "  配置没有警告。",
+  "ccnr_menu.command.status.warnings": "  配置警告 %s 条：",
+  "ccnr_menu.example.subtitle": "生存 · 剧情 · 战术配合",
+  "ccnr_menu.command.reset_ok": "菜单配置已恢复为内置默认（原文件已备份为 menu.json.bak）",
+  "ccnr_menu.command.reset_failed": "恢复默认失败（写文件出错，详见日志）",
+  "ccnr_menu.log.action": "菜单动作 %s",
+  "ccnr_menu.log.joining": "正在连接 %s",
+  "ccnr_menu.log.joined": "已加入 %s",
+  "ccnr_menu.log.disconnected": "连接已关闭",
+  "ccnr_menu.log.loading_world": "正在加载世界数据",
+  "ccnr_menu.log.quit": "正在退出游戏",
+  "ccnr_menu.log.opening": "打开 %s",
+  "ccnr_menu.log.singleplayer": "单机世界",
+  "ccnr_menu.home.connect": "进入服务器",
+  "ccnr_menu.home.single": "单人游戏",
+  "ccnr_menu.home.settings": "设置",
+  "ccnr_menu.home.quit": "退出游戏"
+}

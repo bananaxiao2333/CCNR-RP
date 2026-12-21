@@ -49,18 +49,18 @@ public final class DeployNoticeBanner {
         var font = mc.font;
         String text = Component.translatable("ccnr_rp.hud.deployed_banner", professionName)
                 .getString();
-        int bw = font.width(text) + 40;
-        int x = (w - bw) / 2;
-        int y = 22;
-        int hh = 26;
-        // 顶部居中横幅：终端浮层卡片（近黑实心底 + 细灰边）+ 左侧状态条 + 阵营徽章
-        RpTheme.hudCard(g, x, y, x + bw, y + hh, RpTheme.PANEL_BORDER);
-        RpTheme.accentBar(g, x, y, x + 3, y + hh, RpTheme.STATUS_ALIVE);
         JsonObject fac = factionById(factionId);
+        int iconSpace = fac == null ? 0 : 20;
+        text = RpTheme.clip(font, text, w - 40 - iconSpace);
+        int bw = font.width(text) + iconSpace + 24;
+        int x = (w - bw) / 2;
+        int y = 20;
+        int hh = 28;
+        RpTheme.hudCard(g, x, y, x + bw, y + hh, RpTheme.PANEL_BORDER);
         if (fac != null) {
-            RpIcons.factionBadge(g, x + 15, y + hh / 2, 6, fac, false);
+            RpIcons.factionBadge(g, x + 18, y + hh / 2, 6, fac, false);
         }
-        g.drawString(font, text, x + 26, y + 9, RpTheme.STATUS_ALIVE, true);
+        g.drawString(font, text, x + 12 + iconSpace, y + (hh - font.lineHeight) / 2, RpTheme.TEXT_PRIMARY, false);
     }
 
     private static JsonObject factionById(String fid) {

@@ -22,25 +22,6 @@ public final class ClientPacketHandlers {
         RpAdminScreen.refreshIfOpen();
     }
 
-    public static void onRecruitOffer(RpPackets.RecruitOfferS2C msg) {
-        RecruitOverlayHud.add(
-                msg.offerId,
-                msg.groupId,
-                msg.charId,
-                msg.charName,
-                msg.professionId,
-                msg.initialTicks,
-                msg.waveId,
-                msg.kind);
-        // 不再强制弹邀请菜单（避免影响战斗）；仅当菜单已打开时刷新。
-        RecruitPopupScreen.refreshIfOpen();
-    }
-
-    /** 整波已加入名单（服务端权威，有人接受/离服/结算时推送）。 */
-    public static void onRecruitRoster(RpPackets.RecruitRosterS2C msg) {
-        RecruitOverlayHud.setRoster(msg.groupId, msg.waveId, msg.target, msg.entries);
-    }
-
     public static void onAnimation(String payload) {
         CharacterManagementScreen.closeIfOpen();
         ClientAnimationPlayer.play(payload);
@@ -65,17 +46,6 @@ public final class ClientPacketHandlers {
     /** 打开关系测定图（全屏，管理命令/面板按钮触发）。 */
     public static void onFactionGraphOpen() {
         Minecraft.getInstance().setScreen(new FactionGraphScreen());
-    }
-
-    /** 经验规则集（管理面板「经验规则」页）。 */
-    public static void onRulesState(String payload) {
-        ClientCharacterState.setXpRules(payload);
-        RpAdminScreen.refreshIfOpen();
-    }
-
-    /** 征召兵身份状态：非空=在场（HUD 显示征召编制），空串=清除（阵亡/结束）。 */
-    public static void onConscriptState(String payload) {
-        ClientCharacterState.setConscript(payload);
     }
 
     /** 击杀友好提示：击杀者击杀友好阵营玩家 → 聊天红字提示（被击杀者 玩家名/阵营/职业，可点击复制）+ 左下角弹出提示。 */
@@ -213,20 +183,6 @@ public final class ClientPacketHandlers {
     /** 部署完成通知：显示常驻「已部署」横幅，并清空侧面/背包邀请面板、关闭邀请弹窗（已部署不再保留待处理邀请）。 */
     public static void onDeployNotice(String professionName, String factionId) {
         DeployNoticeBanner.show(professionName, factionId);
-        RecruitOverlayHud.clear();
-        net.minecraft.client.gui.screens.Screen s = Minecraft.getInstance().screen;
-        if (s instanceof RecruitPopupScreen) {
-            s.onClose();
-        }
-    }
-
-    public static void onEventState(String payload) {
-        ClientCharacterState.setActiveEvents(payload);
-    }
-
-    /** 对局状态（模式/当前幕/计时/激活事件展示元数据）——背包左侧面板与顶部横幅的数据源。 */
-    public static void onMatchState(String payload) {
-        ClientCharacterState.setMatchState(payload);
     }
 
     public static void onManagerState(String payload) {
@@ -269,7 +225,9 @@ public final class ClientPacketHandlers {
     public static void onError(String messageKey, String[] args) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null) {
-            mc.player.displayClientMessage(Component.translatable(messageKey, (Object[]) args), false);
+            if (mc.screen instanceof TitleScreenEditor editor && messageKey.startsWith("ccnr_rp.gear."))
+                editor.feedback(messageKey);
+            else mc.player.displayClientMessage(Component.translatable(messageKey, (Object[]) args), false);
         }
     }
 }

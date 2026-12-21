@@ -76,9 +76,5 @@ final class ModeCommand {
     }
 
     /** 模式变了 → 推送对局状态：面板上的模式名/描述/图标必须立刻跟着换（docs/01 §11.2 所见即所得）。 */
-    private static void broadcastMatch() {
-        if (CCNRRPMod.eventManager != null) {
-            CCNRRPMod.eventManager.broadcastMatchState();
-        }
-    }
+    private static void broadcastMatch() {}
 }

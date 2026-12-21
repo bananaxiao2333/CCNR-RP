@@ -28,16 +28,11 @@ public final class RpCommand {
         CharacterCommand.register(rp);
         StateCommand.register(rp);
         XpCommand.register(rp);
-        EventCommand.register(rp);
         ModeCommand.register(rp);
         AnimationCommand.register(rp);
-        SpawnCommand.register(rp);
-        WaveCommand.register(rp);
         EvacCommand.register(rp);
-        DbCommand.register(rp);
         DataCommand.register(rp);
         AttributeCommand.register(rp);
-        VarCommand.register(rp);
         rpNode = rp;
     }
 
@@ -57,16 +52,10 @@ public final class RpCommand {
             "ccnr_rp.command.usage.character",
             "ccnr_rp.command.usage.state",
             "ccnr_rp.command.usage.xp",
-            "ccnr_rp.command.usage.event",
             "ccnr_rp.command.usage.mode",
-            "ccnr_rp.command.usage.end",
             "ccnr_rp.command.usage.animation",
-            "ccnr_rp.command.usage.spawn",
-            "ccnr_rp.command.usage.wave",
             "ccnr_rp.command.usage.evac",
-            "ccnr_rp.command.usage.db",
             "ccnr_rp.command.usage.attribute",
-            "ccnr_rp.command.usage.var",
             "ccnr_rp.command.usage.admin"
         };
         for (String k : keys) {

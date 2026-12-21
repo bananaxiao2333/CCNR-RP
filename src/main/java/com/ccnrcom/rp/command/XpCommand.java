@@ -15,7 +15,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
-/** /rp settle / rp xp / rp level（经验系统 v3：规则引擎结算，经验随用户走）。 */
+/** 账号经验与等级查询、手动记分和结算。 */
 final class XpCommand {
 
     private XpCommand() {}

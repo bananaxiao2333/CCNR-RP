@@ -4,7 +4,12 @@
   "package": "com.ccnrcom.rp.mixin",
   "compatibilityLevel": "JAVA_17",
   "refmap": "ccnr_rp.refmap.json",
-  "mixins": ["InventoryObserverMixin"],
-  "client": [],
+  "mixins": [
+    "InventoryObserverMixin"
+  ],
+  "client": [
+    "menu.ScreenBackgroundMixin",
+    "menu.SelectionListBackgroundMixin"
+  ],
   "server": []
 }

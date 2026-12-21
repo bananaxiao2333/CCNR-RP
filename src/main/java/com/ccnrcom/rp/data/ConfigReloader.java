@@ -19,20 +19,8 @@ public final class ConfigReloader {
         if (CCNRRPMod.managerSettings != null) {
             CCNRRPMod.managerSettings.load();
         }
-        if (CCNRRPMod.eventManager != null) {
-            CCNRRPMod.eventManager.reload();
-        }
-        if (CCNRRPMod.spawnFramework != null) {
-            CCNRRPMod.spawnFramework.reload();
-        }
-        if (CCNRRPMod.sequenceEngine != null) {
-            CCNRRPMod.sequenceEngine.reload();
-        }
         if (CCNRRPMod.animationEngine != null) {
             CCNRRPMod.animationEngine.reload();
-        }
-        if (CCNRRPMod.experience != null) {
-            CCNRRPMod.experience.reload();
         }
     }
 }

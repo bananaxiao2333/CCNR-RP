@@ -12,15 +12,33 @@ import net.minecraft.client.gui.components.OptionsList;
 import net.minecraft.client.gui.screens.SoundOptionsScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.RenderGuiOverlayEvent;
 import net.minecraftforge.client.event.ScreenEvent;
+import net.minecraftforge.client.gui.overlay.VanillaGuiOverlay;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod.EventBusSubscriber;
 
-/** 客户端 Forge 总线事件（Dist.CLIENT）：动画步进、招募列表自动弹出、角色界面按键。 */
 @EventBusSubscriber(modid = CCNRRPMod.MODID, value = Dist.CLIENT)
 public final class ClientForgeEvents {
     private ClientForgeEvents() {}
+
+    @SubscribeEvent
+    public static void onRenderNameTag(net.minecraftforge.client.event.RenderNameTagEvent event) {
+        if (event.getEntity() instanceof CharacterPreview.PreviewPlayer
+                || (event.getEntity() instanceof net.minecraft.client.player.AbstractClientPlayer player
+                        && PlayerNametagRenderer.hideVanillaName(player, event.getPartialTick()))) {
+            event.setResult(net.minecraftforge.eventbus.api.Event.Result.DENY);
+        }
+    }
+
+    /** 只取消本帧聊天 HUD 的绘制，保留历史、输入和消息接收。 */
+    @SubscribeEvent
+    public static void onChatOverlay(RenderGuiOverlayEvent.Pre event) {
+        if (VanillaGuiOverlay.CHAT_PANEL.id().equals(event.getOverlay().id()) && CinematicController.ownsChatArea()) {
+            event.setCanceled(true);
+        }
+    }
 
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
@@ -32,25 +50,12 @@ public final class ClientForgeEvents {
         CinematicController.tickLanding(); // 部署落位：HUD 电影 + CMDCam 场景全部播完才发 DeployLandC2S
         RadioPlayer.tick(); // 入场无线电：打字机逐句推进（动画播完开始，句间停留）
         ClientAssetCache.tick(); // 素材下载请求超时看门狗（防卡死）
-        RecruitOverlayHud.prune(); // 过期邀请清理（防残留弹窗死锁）
         tickObserverActionbar(); // 观察者常驻提示（观察中，按键部署）
-        // 邀请菜单不再强制弹出（避免影响战斗）：热键（默认 R）开关；右侧常驻悬浮 HUD 始终显示。
-        while (ClientSetup.OPEN_RECRUIT.consumeClick()) {
-            Minecraft mc = Minecraft.getInstance();
-            net.minecraft.client.gui.screens.Screen s = mc.screen;
-            if (s instanceof RecruitPopupScreen) {
-                s.onClose();
-            } else if (s == null && mc.player != null && !RecruitOverlayHud.isEmpty()) {
-                mc.setScreen(new RecruitPopupScreen());
-            }
-        }
         // 入服自动打开角色面板（服务端设置 openPanelOnJoin；仅观察者可开）。
         // 待定标记只在真正打开面板时消费：进服瞬间玩家实体/界面未就绪时不丢标记，下一 tick 重试；
-        // 招募弹窗（CCNR-RP 自己的界面）打开期间等待其关闭后再开；玩家打开其他界面或状态变为
-        // 非观察者（在场/阴间/征召在场）时取消，绝不强抢界面。
         if (ClientCharacterState.isAutoOpenPending()) {
             net.minecraft.client.gui.screens.Screen s = Minecraft.getInstance().screen;
-            if (s != null && !(s instanceof RecruitPopupScreen) && !(s instanceof CharacterManagementScreen)) {
+            if (s != null && !(s instanceof CharacterManagementScreen)) {
                 ClientCharacterState.cancelAutoOpenPanel();
             } else if (s instanceof CharacterManagementScreen) {
                 ClientCharacterState.consumeAutoOpenPanel(); // 已通过按键打开，标记完成
@@ -67,7 +72,7 @@ public final class ClientForgeEvents {
     /**
      * 渲染 tick（Pre，LOWEST 优先级最后执行）：CMDCam 场景播放时会每帧设置 options.hideGui=true
      * （CamRun.tick），GameRenderer 会因此跳过整个 gui.render（含本模组电影 HUD 覆盖层）——
-     * 电影播放期间在此强制恢复 hideGui=false，使黑屏/图标/文字正常渲染；电影结束即停止强制，
+     * 电影播放期间在此强制恢复 hideGui=false，使徽章和文字正常渲染；电影结束即停止强制，
      * 场景余下部分仍由 CMDCam 保持 HUD 隐藏，场景结束 CMDCam 按缓存恢复。
      */
     @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.LOWEST)
@@ -107,9 +112,7 @@ public final class ClientForgeEvents {
         if (mc.player == null) {
             return;
         }
-        // 仅当玩家处于「观察（OBSERVING）」状态且非征召在场时才显示“观察中，按 K 部署”
-        if (ClientCharacterState.userStatus() != com.ccnrcom.rp.status.CharacterStatus.OBSERVING
-                || ClientCharacterState.conscript() != null) {
+        if (ClientCharacterState.userStatus() != com.ccnrcom.rp.status.CharacterStatus.OBSERVING) {
             return;
         }
         String keyName = ClientSetup.OPEN_CHARACTERS.getTranslatedKeyMessage().getString();
@@ -120,20 +123,21 @@ public final class ClientForgeEvents {
     /** 客户端登录：记录入服时刻（刚入服 5 秒内右下角三状态栏常驻显示）。 */
     @SubscribeEvent
     public static void onClientLogin(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingIn event) {
+        WorkshopOutfit.read(event.getPlayer().getUUID());
         StatusHud.markJoin();
     }
 
-    /** 客户端登出：清理过期的招募/征召邀请（防止重进服务器后残留已失效状态）。 */
     @SubscribeEvent
     public static void onClientLogout(net.minecraftforge.client.event.ClientPlayerNetworkEvent.LoggingOut event) {
-        RecruitOverlayHud.clear();
+        WorkshopOutfit.clear();
+        CinematicController.reset();
         DeployNoticeBanner.clear();
         KillFriendlyNoticeHud.clear();
         RadioPlayer.clear();
         ClientCharacterState.resetForJoin();
     }
 
-    /** 世界空间渲染：其他玩家头顶悬浮标签（客户端本地 billboard，只有自己可见）。 */
+    /** 同步已部署玩家的世界名牌，包含第三人称下的本人。 */
     @SubscribeEvent
     public static void onRenderLevel(net.minecraftforge.client.event.RenderLevelStageEvent event) {
         if (event.getStage() != net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_ENTITIES) {
@@ -181,60 +185,7 @@ public final class ClientForgeEvents {
         list.addBig(option);
     }
 
-    /** 事件横幅滚轮：鼠标悬停横幅区域时横向滚动（并拦截向下传递）。 */
-    @SubscribeEvent
-    public static void onMouseScroll(net.minecraftforge.client.event.InputEvent.MouseScrollingEvent event) {
-        if (EventBanner.active() && EventBanner.inArea(cursorX(), cursorY())) {
-            EventBanner.scroll(event.getScrollDelta());
-            event.setCanceled(true);
-        }
-    }
-
     /**
-     * 事件横幅滚动条拖拽（背包界面之上的自绘浮层）：按下游标/轨道 → 拖动 → 抬起结束。
-     * 只有被横幅消费的事件才取消，其余点击照常落到背包界面（不抢原生交互）。
-     */
-    @SubscribeEvent
-    public static void onScreenMousePressed(net.minecraftforge.client.event.ScreenEvent.MouseButtonPressed.Pre event) {
-        if (!(event.getScreen() instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen)) {
-            return;
-        }
-        if (EventBanner.mousePressed((int) event.getMouseX(), (int) event.getMouseY())) {
-            event.setCanceled(true);
-        }
-    }
-
-    @SubscribeEvent
-    public static void onScreenMouseDragged(net.minecraftforge.client.event.ScreenEvent.MouseDragged.Pre event) {
-        if (!(event.getScreen() instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen)) {
-            return;
-        }
-        if (EventBanner.mouseDragged((int) event.getMouseX())) {
-            event.setCanceled(true);
-        }
-    }
-
-    @SubscribeEvent
-    public static void onScreenMouseReleased(
-            net.minecraftforge.client.event.ScreenEvent.MouseButtonReleased.Pre event) {
-        if (!(event.getScreen() instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen)) {
-            return;
-        }
-        if (EventBanner.mouseReleased()) {
-            event.setCanceled(true);
-        }
-    }
-
-    private static int cursorX() {
-        return (int) Minecraft.getInstance().mouseHandler.xpos();
-    }
-
-    private static int cursorY() {
-        return (int) Minecraft.getInstance().mouseHandler.ypos();
-    }
-
-    /**
-     * 状态栏与事件横幅仅在「背包」（InventoryScreen）打开时绘制最上层；其余界面与正常游戏内不显示。
      * 经验结算 HUD 在「死亡界面」（DeathScreen）上绘制最上层——死亡结算动画发生在死亡瞬间，
      * 此时 HUD 覆盖层被死亡界面遮挡不渲染，若不在界面之上绘制会显得「动画瞬间完成」。
      * 击杀友好提示在「聊天界面」（ChatScreen）上绘制最上层——ChatScreen 是 Screen，渲染在 HUD
@@ -244,13 +195,7 @@ public final class ClientForgeEvents {
     @SubscribeEvent
     public static void onScreenRender(net.minecraftforge.client.event.ScreenEvent.Render.Post event) {
         if (event.getScreen() instanceof net.minecraft.client.gui.screens.inventory.InventoryScreen) {
-            // 左侧「对局状态」面板（游戏模式 / 回合阶段 / 计时）：先画，避免被状态栏与横幅压住
-            MatchStatusPanel.render(event.getGuiGraphics(), event.getScreen().width, event.getScreen().height);
             StatusHud.render(event.getGuiGraphics(), event.getScreen().width, event.getScreen().height);
-            EventBanner.render(event.getGuiGraphics(), event.getScreen().width, event.getScreen().height);
-            // 背包右上角：已同意玩家列表（接受后不可取消）
-            RecruitOverlayHud.renderAcceptedList(
-                    event.getGuiGraphics(), event.getScreen().width, event.getScreen().height);
         } else if (event.getScreen() instanceof net.minecraft.client.gui.screens.DeathScreen) {
             // 死亡结算动画：逐项吸入放慢播放，结束后隐藏
             XpHudOverlay.render(event.getGuiGraphics(), event.getScreen().width, event.getScreen().height);

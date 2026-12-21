@@ -4,33 +4,18 @@
  */
 package com.ccnrcom.rp.client;
 
-import com.ccnrcom.rp.faction.RelationType;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import java.util.ArrayList;
-import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
-/**
- * 部署入场电影（客户端）：
- * 全屏黑 0.5s → 突然阵营徽章图标，停留 3s → 主标题打字显示职业 → 副标题逐行打字（成员姓名/所属阵营/阵营关系/职业画像）
- * → 打字完成后不额外停留，直接黑屏渐退 1.6s → 文字与图标在 2s 后开始缓慢淡出（打完即进入淡出，无 3s 停顿）。
- *
- * <p>版式只有一种（2.25.3 起）：信息缩小放在左下方、靠左对齐（标题 2.0x / 副标题 0.9x），图标居左、文字右移避免重叠。
- * 旧的「完整版式」（屏幕中央居中、标题 3.4x / 副标题 1.4x）与其 per-faction 开关（阵营配置 {@code cinematicCompact}）
- * 已整体删除——存量配置里的该键成为孤儿键（不读、不写、结构保留，见 docs/14 §6），入场恒为下方版式。
- * 阵营配置 {@code cinematicBlackScreen} 仍可关闭全屏黑（只保留文字/图标）。
- */
+/** 部署时在下方中央显示徽章和职业信息，始终保留游戏视野。 */
 public final class CinematicController {
 
     // 时间轴（ms）
-    private static final long T_BLACK_HOLD = 500; // 开场全屏黑停留（已缩短）
-    private static final long T_ICON_HOLD = 3000;
+    private static final long T_ICON_HOLD = 450;
     private static final long T_TYPE_MS = 45; // 每字
     private static final long T_LINE_GAP = 250;
-    private static final long T_BLACK_FADE = 1600;
     private static final long T_TEXT_WAIT = 2000;
     private static final long T_TEXT_FADE = 2000;
 
@@ -57,19 +42,16 @@ public final class CinematicController {
         return data != null;
     }
 
-    /** 是否播放入场全屏黑（阵营配置 cinematicBlackScreen；缺省 true）。 */
-    private static boolean blackScreen() {
-        return bool("cinematicBlackScreen", true);
+    static boolean ownsChatArea() {
+        return active() && !(Minecraft.getInstance().screen instanceof net.minecraft.client.gui.screens.ChatScreen);
     }
 
-    private static boolean bool(String key, boolean def) {
-        try {
-            return data != null && data.has(key) && data.get(key).isJsonPrimitive()
-                    ? data.get(key).getAsBoolean()
-                    : def;
-        } catch (Exception e) {
-            return def;
-        }
+    static void reset() {
+        data = null;
+        radioData = null;
+        pendingScene = "";
+        landingArmed = false;
+        sceneSeen = false;
     }
 
     public static void start(JsonObject payload) {
@@ -89,7 +71,7 @@ public final class CinematicController {
 
     /**
      * 客户端每 tick 调用：跟踪 CMDCam 场景播放状态，HUD 与场景全部播完后触发落位。
-     * 场景与 HUD 由服务端同一时刻下发——若场景未配置，HUD 播完即落位。
+     * 场景与 HUD 由服务端同一时刻下发，若场景未配置，HUD 播完即落位。
      */
     public static void tickLanding() {
         boolean playing = CamSceneClient.playing();
@@ -143,97 +125,8 @@ public final class CinematicController {
         return str(data, "professionName");
     }
 
-    /** 一行中的着色片段：text 片段文本，key 颜色键（0=副标题灰 / 1=敌对红 / 2=友好绿 / 3=中立白）。 */
-    private record Seg(String text, int key) {}
-
-    /** 四行副标题（分段着色：阵营关系按关系类型着色，其余整行副标题色）。 */
-    private static List<List<Seg>> segLines() {
-        List<List<Seg>> out = new ArrayList<>();
-        out.add(List.of(new Seg(lang("ccnr_rp.cinematic.member") + str(data, "name"), 0)));
-        out.add(List.of(new Seg(lang("ccnr_rp.cinematic.faction") + str(data, "factionName"), 0)));
-        List<Seg> rel = new ArrayList<>();
-        rel.add(new Seg(lang("ccnr_rp.cinematic.relations"), 0));
-        if (data.has("relations") && data.get("relations").isJsonArray()) {
-            boolean first = true;
-            for (JsonElement e : data.getAsJsonArray("relations")) {
-                JsonObject o = e.getAsJsonObject();
-                if (!first) {
-                    rel.add(new Seg(" · ", 0));
-                }
-                first = false;
-                rel.add(new Seg(
-                        str(o, "name") + " "
-                                + Component.translatable("ccnr_rp.relation." + str(o, "type"))
-                                        .getString(),
-                        relationKey(str(o, "type"))));
-            }
-        }
-        if (rel.size() == 1) {
-            rel.add(new Seg("—", 0));
-        }
-        out.add(rel);
-        // 职业画像（职业 profile 优先；未配置则跳过该行）
-        String resume = str(data, "background");
-        if (!resume.isBlank()) {
-            out.add(List.of(new Seg(lang("ccnr_rp.cinematic.profile") + resume, 0)));
-        }
-        return out;
-    }
-
-    /** 关系类型 → 着色键（敌对红 / 友好蓝 / 中立白；与关系图、关系页签同一套语义色）。 */
-    private static int relationKey(String type) {
-        RelationType t = RelationType.parse(type);
-        if (t == RelationType.HOSTILE) {
-            return 1;
-        }
-        if (t == RelationType.FRIENDLY) {
-            return 2;
-        }
-        return 3;
-    }
-
-    /** 逐行拼接全文（打字进度/时长按整行字符推进，换行只是视觉分行）。 */
-    private static List<String> lineTexts(List<List<Seg>> segLines) {
-        List<String> out = new ArrayList<>();
-        for (List<Seg> line : segLines) {
-            StringBuilder sb = new StringBuilder();
-            for (Seg s : line) {
-                sb.append(s.text);
-            }
-            out.add(sb.toString());
-        }
-        return out;
-    }
-
-    /** 贪心按像素宽度换行：返回每行 [start,end) 字符区间（相对整行文本）。 */
-    private static List<int[]> wrapRanges(String text, int maxW) {
-        var font = Minecraft.getInstance().font;
-        List<int[]> out = new ArrayList<>();
-        int start = 0;
-        while (start < text.length()) {
-            int end = start;
-            int width = 0;
-            while (end < text.length()) {
-                int cw = font.width(String.valueOf(text.charAt(end)));
-                if (width + cw > maxW && end > start) {
-                    break;
-                }
-                width += cw;
-                end++;
-            }
-            out.add(new int[] {start, end});
-            start = end;
-        }
-        return out;
-    }
-
     private static String str(JsonObject o, String key) {
         return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsString() : "";
-    }
-
-    /** 按 lang 键取本地化文本（副标题标签就地翻译，不硬编码中文）。 */
-    private static String lang(String key) {
-        return net.minecraft.network.chat.Component.translatable(key).getString();
     }
 
     /** 打字进度：第 start 毫秒开始，逐字填充。 */
@@ -255,33 +148,19 @@ public final class CinematicController {
         }
         long now = t();
         String title = titleText();
-        List<List<Seg>> segLines = segLines();
-        List<String> texts = lineTexts(segLines);
-
-        // 总时长：标题 + 全部行 + 黑屏渐退 + 等待 + 文字渐退（打完即开始淡出，无额外停留）
-        long typeEnd = T_BLACK_HOLD + T_ICON_HOLD + (long) title.length() * T_TYPE_MS + totalType(texts);
-        long blackEnd = typeEnd + T_BLACK_FADE;
-        long textEnd = blackEnd + T_TEXT_WAIT + T_TEXT_FADE;
-
-        float blackA = 1.0f;
-        if (now >= typeEnd && now < blackEnd) {
-            blackA = 1.0f - (now - typeEnd) / (float) T_BLACK_FADE;
-        } else if (now >= blackEnd) {
-            blackA = 0f;
-        }
-        float textA = 1.0f;
-        long fadeStart = blackEnd + T_TEXT_WAIT;
-        if (now >= fadeStart) {
-            textA = Math.max(0f, 1.0f - (now - fadeStart) / (float) T_TEXT_FADE);
-        }
-
-        // 全屏黑（覆盖 HUD；阵营配置 cinematicBlackScreen=false 时跳过，仅保留文字/图标）
-        boolean blackOn = blackScreen();
-        if (blackOn && blackA > 0f) {
-            int a = Math.round(blackA * 255f);
-            g.fill(0, 0, w, h, RpTheme.alphaBlend(RpTheme.BLACK, a));
-        }
-        if (blackA <= 0.01f && textA <= 0.01f) {
+        String description =
+                str(data, "background").replace('\n', ' ').replace('\r', ' ').strip();
+        if (description.isEmpty()) description = str(data, "factionName");
+        int lineWidth = Math.min(w - 24, 336);
+        var font = Minecraft.getInstance().font;
+        title = RpTheme.clip(font, title, (int) (lineWidth / 1.25f));
+        description = RpTheme.clip(font, description, (int) (lineWidth / 0.9f));
+        long detailStart = T_ICON_HOLD + (long) title.length() * T_TYPE_MS + T_LINE_GAP;
+        long typeEnd = detailStart + (long) description.length() * T_TYPE_MS;
+        long fadeStart = Math.max(2400L, typeEnd) + T_TEXT_WAIT;
+        long textEnd = fadeStart + T_TEXT_FADE;
+        float textA = Math.min(1f, (textEnd - now) / (float) T_TEXT_FADE);
+        if (now >= textEnd) {
             // HUD 电影播完：有 CMDCam 场景则等场景播完再落位；无场景立即落位
             landingArmed = true;
             landWaitStart = System.currentTimeMillis();
@@ -295,111 +174,48 @@ public final class CinematicController {
             return;
         }
         int ta = (int) (textA * 255f);
-        int cy = RpTheme.alphaBlend(RpTheme.CYAN, ta);
-        int cs = RpTheme.alphaBlend(RpTheme.TEXT_SECONDARY, ta);
-
-        // 阵营图标（突然出现）：图标缩小置于左下方，与左对齐文字锚点对齐
-        int iconRight = 0;
-        if (now >= T_BLACK_HOLD) {
-            int r = Math.max(20, Math.min(w, h) / 26);
-            int iconX = (int) (w * 0.05) + r + 2;
-            int iconY = (int) (h * 0.64); // 与主标题同一行
-            RpIcons.bigBadge(g, iconX, iconY, r, str(data, "icon"), tier(), ta);
-            iconRight = iconX + r + 12;
-            if (textA > 0f) {
-                g.drawString(Minecraft.getInstance().font, str(data, "factionName"), iconRight, iconY - 6, cs);
-            }
-        }
-
-        // 文字布局（唯一版式）：信息缩小并移到左下方、靠左对齐（标题 2.0x / 副标题 0.9x），图标居左、文字右移避免重叠。
-        long titleStart = T_BLACK_HOLD + T_ICON_HOLD;
-        int anchorX = iconRight;
-        float lineScale = 0.9f;
-        int rowH = 16;
-        int maxW = Math.max(80, (int) ((w - anchorX - 40) / lineScale));
-        int[] rowCounts = new int[texts.size()];
-        for (int i = 0; i < texts.size(); i++) {
-            rowCounts[i] = wrapRanges(texts.get(i), maxW).size();
-        }
-        long lineStart = titleStart + (long) title.length() * T_TYPE_MS + T_LINE_GAP;
-        int ly = (int) (h * 0.74);
-        int[] segColors = {
-            cs,
-            RpTheme.alphaBlend(RpTheme.RED, ta),
-            RpTheme.alphaBlend(RpTheme.FRIENDLY, ta),
-            RpTheme.alphaBlend(RpTheme.NEUTRAL, ta),
-        };
-        for (int i = 0; i < segLines.size(); i++) {
-            String text = texts.get(i);
-            int c = typedCount(text, lineStart, now);
-            if (c > 0) {
-                String typed = text.substring(0, c);
-                int ry = ly;
-                for (int[] range : wrapRanges(typed, maxW)) {
-                    renderRow(g, anchorX, ry, typed, range[0], range[1], segLines.get(i), segColors, lineScale);
-                    ry += rowH;
-                }
-            }
-            ly += rowCounts[i] * rowH;
-            lineStart += (long) text.length() * T_TYPE_MS + T_LINE_GAP;
-        }
-
-        // 主标题：职业（打字）。左下方（对齐信息第一行上方），靠左对齐。绘于最上层。
-        int tc = typedCount(title, titleStart, now);
-        if (tc > 0) {
-            String typed = title.substring(0, tc);
-            float scale = 2.0f;
-            float ty = (float) (h * 0.64);
-            g.pose().pushPose();
-            g.pose().translate(anchorX, ty, 0f);
-            g.pose().scale(scale, scale, 1f);
-            g.drawString(Minecraft.getInstance().font, typed, 0, 0, cy);
-            g.pose().popPose();
-        }
+        // 玩家主动输入时让出聊天区，播报时钟继续推进，不阻塞落位和无线电。
+        if (ta < 4 || !ownsChatArea()) return;
+        // 参考示意图，徽章中心位于画面高度 70% 处。小窗口为底部原版 HUD 留出空间。
+        int cx = w / 2;
+        int radius = Math.max(16, Math.min(56, Math.round(h * 0.064f)));
+        int cy = Math.min(Math.round(h * 0.70f), h - 54 - radius - 40);
+        String icon = MonoBadge.resolve(str(data, "factionId"), str(data, "icon"));
+        RpIcons.bigBadge(g, cx, cy, radius, icon, tier(), ta, now);
+        long reveal = Minecraft.getInstance().options.screenEffectScale().get() <= 0.0 ? textEnd : now;
+        int titleY = cy + radius + Math.max(6, Math.min(16, h / 40));
+        int detailY = Math.min(h - 60, titleY + Math.max(17, Math.min(36, h / 16)));
+        centeredLine(g, title, cx, titleY, 1.25f, ta, T_ICON_HOLD, reveal);
+        centeredLine(g, description, cx, detailY, 0.9f, ta, detailStart, reveal);
     }
 
-    /**
-     * 绘制副标题一行：按片段着色。range 为 [start,end) 字符区间（相对整行文本，只取已打字前缀内的部分）。
-     * 以 anchorX 为左端靠左对齐（唯一版式）。
-     */
-    private static void renderRow(
-            GuiGraphics g,
-            int anchorX,
-            int y,
-            String typed,
-            int s,
-            int e,
-            List<Seg> segs,
-            int[] segColors,
-            float scale) {
-        var font = Minecraft.getInstance().font;
-        String row = typed.substring(s, e);
+    private static void centeredLine(
+            GuiGraphics g, String line, int cx, int y, float scale, int alpha, long start, long now) {
+        int count = typedCount(line, start, now);
+        if (count == 0) return;
+        if (Character.isHighSurrogate(line.charAt(count - 1))) count--;
+        // 按完整行宽定位，打字时文字不会横向漂移。
+        int x = cx - Math.round(Minecraft.getInstance().font.width(line) * scale / 2f);
         g.pose().pushPose();
-        g.pose().translate(anchorX, y + 6f, 0f);
+        g.pose().translate(x, y, 0);
         g.pose().scale(scale, scale, 1f);
-        int x = 0;
-        int off = 0;
-        for (Seg seg : segs) {
-            int segStart = off;
-            int segEnd = off + seg.text.length();
-            int ss = Math.max(s, segStart);
-            int ee = Math.min(e, segEnd);
-            if (ss < ee) {
-                String part = typed.substring(ss, ee);
-                g.drawString(font, part, x, 0, segColors[seg.key]);
-                x += font.width(part);
-            }
-            off = segEnd;
-        }
+        drawText(g, line.substring(0, count), 0, RpTheme.alphaBlend(RpTheme.TEXT_PRIMARY, alpha));
         g.pose().popPose();
     }
 
-    private static long totalType(List<String> lines) {
-        long sum = 0;
-        for (String l : lines) {
-            sum += (long) l.length() * T_TYPE_MS + T_LINE_GAP;
-        }
-        return Math.max(0, sum - T_LINE_GAP);
+    /** 在明亮地形上用细描边保证可读性，不铺底色。 */
+    private static void drawText(GuiGraphics g, String text, int x, int color) {
+        Minecraft.getInstance()
+                .font
+                .drawInBatch8xOutline(
+                        Component.literal(text).getVisualOrderText(),
+                        x,
+                        0,
+                        color,
+                        color & 0xFF000000,
+                        g.pose().last().pose(),
+                        g.bufferSource(),
+                        net.minecraft.client.renderer.LightTexture.FULL_BRIGHT);
     }
 
     private static int tier() {

@@ -27,6 +27,7 @@ import org.apache.logging.log4j.Logger;
 public final class FactionManager {
     private static final Logger LOGGER = LogManager.getLogger();
 
+    private final EquipmentCatalog equipment = new EquipmentCatalog();
     private JsonObject root;
     private FactionGraph graph =
             FactionGraph.parse(List.of(), List.of(), List.of()).graph();
@@ -48,6 +49,14 @@ public final class FactionManager {
     }
 
     private void reloadFromRoot() {
+        equipment.load(root);
+        // 旧版本职业出生装备仅从内存模型移除，保留磁盘文件供人工回滚。
+        if (root.has("professions") && root.get("professions").isJsonArray()) {
+            for (var element : root.getAsJsonArray("professions")) {
+                if (element.isJsonObject()) element.getAsJsonObject().remove("loadout");
+            }
+        }
+
         ParseResult result = parse(root);
         if (!result.success()) {
             LOGGER.error("[CCNR-RP] factions.json 校验失败，使用空阵容运行: {}", result.errors());
@@ -586,44 +595,22 @@ public final class FactionManager {
         return List.of();
     }
 
-    /** 职业定义管理（P2，读写同一个 factions.json）。 */
+    /** 职业定义管理。职业出生装备已移除，玩家装备统一由 armory 管理。 */
     public List<String> upsertProfession(
-            String id,
-            String name,
-            String factionId,
-            boolean selfDeploy,
-            int unlockLevel,
-            com.google.gson.JsonObject loadout) {
-        return upsertProfession(id, name, factionId, selfDeploy, unlockLevel, loadout, "", "", "", null, false);
+            String id, String name, String factionId, boolean selfDeploy, int unlockLevel) {
+        return upsertProfession(id, name, factionId, selfDeploy, unlockLevel, "", "", "", null, false);
     }
 
-    /** 职业定义管理（含出场音乐、项目简历与 CMDCam 出场场景）。 */
     public List<String> upsertProfession(
             String id,
             String name,
             String factionId,
             boolean selfDeploy,
             int unlockLevel,
-            com.google.gson.JsonObject loadout,
-            String music,
-            String profile,
-            String cmdcamScene) {
-        return upsertProfession(
-                id, name, factionId, selfDeploy, unlockLevel, loadout, music, profile, cmdcamScene, null, false);
-    }
-
-    /** 职业定义管理（含无线电：radio 配置 + radioDisabled 禁用开关；radio 为 null=不修改）。 */
-    public List<String> upsertProfession(
-            String id,
-            String name,
-            String factionId,
-            boolean selfDeploy,
-            int unlockLevel,
-            com.google.gson.JsonObject loadout,
             String music,
             String profile,
             String cmdcamScene,
-            com.google.gson.JsonObject radio,
+            JsonObject radio,
             boolean radioDisabled) {
         JsonObject candidate = root.deepCopy();
         List<String> errors = FactionProfessions.upsert(
@@ -633,19 +620,15 @@ public final class FactionManager {
                 factionId,
                 selfDeploy,
                 unlockLevel,
-                loadout,
                 music,
                 profile,
                 cmdcamScene,
                 radio,
                 radioDisabled,
                 f -> graph.factions().containsKey(f));
-        if (!errors.isEmpty()) {
-            return errors;
-        }
-        if (!ConfigStore.save("factions.json", candidate)) {
-            return List.of("配置文件写入失败");
-        }
+        if (!errors.isEmpty()) return errors;
+        if (FactionProfessions.find(root, id).isEmpty()) return saveProfessionChange(candidate, id, false);
+        if (!ConfigStore.save("factions.json", candidate)) return List.of("配置文件写入失败");
         this.root = candidate;
         return List.of();
     }
@@ -821,7 +804,20 @@ public final class FactionManager {
         if (!FactionProfessions.delete(candidate, id)) {
             return List.of("未找到职业: " + id);
         }
+        return saveProfessionChange(candidate, id, true);
+    }
+
+    private List<String> saveProfessionChange(JsonObject candidate, String id, boolean deleting) {
+        JsonObject before = equipment.snapshot();
+        if (before == null) return List.of("装备目录不可写，请检查配置后重载");
+        JsonObject next = before.deepCopy();
+        if (deleting) next.getAsJsonObject("professions").remove(id);
+        else
+            EquipmentCatalog.ensureRole(
+                    next, FactionProfessions.find(candidate, id).orElseThrow());
+        if (!equipment.save(next)) return List.of("装备目录写入失败");
         if (!ConfigStore.save("factions.json", candidate)) {
+            if (!equipment.save(before)) LOGGER.error("[CCNR-RP] 职业 {} 装备目录回滚失败", id);
             return List.of("配置文件写入失败");
         }
         this.root = candidate;
@@ -939,13 +935,61 @@ public final class FactionManager {
         for (int i = 0; i < fa.size(); i++) {
             if (str(fa.get(i).getAsJsonObject(), "id", "").equals(id)) {
                 fa.remove(i);
-                return commit(candidate);
+                var before = equipment.snapshot();
+                if (before == null || !before.getAsJsonObject("factionGuns").has(id)) return commit(candidate);
+                var next = before.deepCopy();
+                next.getAsJsonObject("factionGuns").remove(id);
+                if (!equipment.save(next)) return List.of("装备目录写入失败");
+                var errors = commit(candidate);
+                if (!errors.isEmpty()) equipment.save(before);
+                return errors;
             }
         }
         return List.of("未找到阵营: " + id);
     }
 
-    /** 写盘 + 重载图谱。 */
+    /** 使用所有职业当前生效的装备计算同步预算。 */
+    public boolean saveGuns(String id, JsonArray list, boolean shared) {
+        var target = FactionProfessions.find(root, id).orElse(null);
+        if (target == null) return false;
+        String fid = FactionProfessions.factionId(target);
+        if (!graph.factions().containsKey(fid) || !com.ccnrcom.rp.profession.FirearmPolicy.allowed(fid)) return false;
+        int budget = 0;
+        for (var role : FactionProfessions.all(root)) {
+            var view = equipment.view(role);
+            if (shared ? fid.equals(FactionProfessions.factionId(role)) : id.equals(str(role, "id", ""))) {
+                view = view.deepCopy();
+                view.add(shared ? "factionGuns" : "guns", list);
+            }
+            budget += com.ccnrcom.rp.profession.GunCatalog.view(view).toString().length();
+        }
+        if (budget > 90000) return false;
+        if (!shared) return saveEquipment(id, "guns", list);
+        var next = equipment.snapshot();
+        if (next == null) return false;
+        next.getAsJsonObject("factionGuns").add(fid, list.deepCopy());
+        return equipment.save(next);
+    }
+
+    private boolean saveEquipment(String id, String field, JsonArray entries) {
+        JsonObject next = equipment.snapshot();
+        if (next == null) return false;
+        var role = FactionProfessions.find(root, id).orElseThrow();
+        EquipmentCatalog.ensureRole(next, role).add(field, entries.deepCopy());
+        return equipment.save(next);
+    }
+
+    public JsonArray wardrobe() {
+        return equipment.wardrobe(root);
+    }
+
+    public boolean saveWardrobe(JsonArray entries) {
+        JsonObject candidate = equipment.snapshot();
+        if (candidate == null) return false;
+        candidate.add("wardrobe", entries.deepCopy());
+        return equipment.save(candidate);
+    }
+
     private List<String> commit(JsonObject candidate) {
         if (!ConfigStore.save("factions.json", candidate)) {
             return List.of("配置文件写入失败");
@@ -960,7 +1004,7 @@ public final class FactionManager {
     }
 
     public java.util.Optional<com.google.gson.JsonObject> findProfession(String id) {
-        return FactionProfessions.find(root, id);
+        return FactionProfessions.find(root, id).map(equipment::view);
     }
 
     public List<String> professionIds() {
@@ -969,12 +1013,11 @@ public final class FactionManager {
 
     /** 重新从盘读取。 */
     public void reload() {
-        ConfigStore.load("factions.json").ifPresent(o -> {
-            this.root = o;
-            reloadFromRoot();
-        });
+        this.root = ConfigStore.load("factions.json").orElse(root);
         if (this.root == null) {
             load();
+        } else {
+            reloadFromRoot();
         }
     }
 
@@ -1101,34 +1144,17 @@ public final class FactionManager {
         return List.of("未找到职业: " + professionId);
     }
 
-    /**
-     * 写入职业装备 loadout（「保存装备」专用）：只替换 loadout 字段，不动音乐/项目简历/CMDCam 场景/
-     * 无线电/自部署等其它字段——与部署点管理同款「单字段全量接管」，防止保存装备吞掉基础配置。
-     */
-    public List<String> setProfessionLoadout(String professionId, com.google.gson.JsonObject loadout) {
-        if (FactionProfessions.find(root, professionId).isEmpty()) {
-            return List.of("未找到职业: " + professionId);
-        }
-        JsonObject candidate = root.deepCopy();
-        JsonArray pa = candidate.has("professions") ? candidate.getAsJsonArray("professions") : new JsonArray();
-        for (int i = 0; i < pa.size(); i++) {
-            JsonObject o = pa.get(i).getAsJsonObject();
-            if (!str(o, "id", "").equals(professionId)) {
-                continue;
-            }
-            o.add(
-                    "loadout",
-                    loadout == null ? com.ccnrcom.rp.profession.ProfessionJson.emptyLoadout() : loadout.deepCopy());
-            return commit(candidate);
-        }
-        return List.of("未找到职业: " + professionId);
+    /** 武器库独立写入，不影响职业资料或出生点。 */
+    public List<String> setProfessionArmory(String professionId, JsonArray entries) {
+        if (FactionProfessions.find(root, professionId).isEmpty()) return List.of("未找到职业 " + professionId);
+        return saveEquipment(professionId, "armory", entries) ? List.of() : List.of("装备目录写入失败");
     }
 
-    private static double dbl(JsonObject o, String key, double def) {
+    private static double dbl(JsonObject o, String key, double fallback) {
         try {
-            return o.has(key) ? o.get(key).getAsDouble() : def;
-        } catch (Exception e) {
-            return def; // 畸形配置（非数字）不崩服
+            return o.has(key) ? o.get(key).getAsDouble() : fallback;
+        } catch (RuntimeException invalid) {
+            return fallback;
         }
     }
 }

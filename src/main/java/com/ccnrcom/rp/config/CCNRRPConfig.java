@@ -20,13 +20,9 @@ public final class CCNRRPConfig {
     public static final ConfigValue<Integer> OFFLINE_GRACE_SECONDS;
     /** 掉线判死兜底轮询间隔（秒）。 */
     public static final ConfigValue<Integer> OFFLINE_POLL_SECONDS;
-    /** 事件触发器求值间隔（tick）。 */
-    public static final ConfigValue<Integer> EVENT_EVAL_INTERVAL_TICKS;
-    /** 复活波/在场状态轮询间隔（tick）。 */
-    public static final ConfigValue<Integer> SPAWN_POLL_TICKS;
     /** 出生复活延迟（tick，防传送闪断）。 */
     public static final ConfigValue<Integer> SPAWN_DELAY_TICKS;
-    /** 等级曲线：level(n) = base * n^pow（经验系统 v3：数值/判断由规则表达式承担，见 docs/06）。 */
+    /** 等级曲线的经验阈值参数。 */
     public static final ConfigValue<Double> LEVEL_BASE;
 
     public static final ConfigValue<Double> LEVEL_POW;
@@ -46,16 +42,6 @@ public final class CCNRRPConfig {
     // 刻意**不进**管理面板的 values()/keys()：那张表是按「扁平 key」寻址的（上面已有两个
     // "enabled"），再塞一组进去必然撞名；而且连接参数改完要重连，本就不该在局内随手改。
 
-    /** 数据服务总开关。关闭 = 完全不上报，也不显示任何需要服务端确认的数据。 */
-    public static final ConfigValue<Boolean> DATA_ENABLED;
-    /** 数据服务地址 host:port（只连内网，见 CCNR-Data docs/04 §1.1）。 */
-    public static final ConfigValue<String> DATA_TARGET;
-    /** 本服务器在数据侧的标识（多服务器/多分区时必须各不相同）。 */
-    public static final ConfigValue<String> DATA_SERVER_ID;
-    /** 单次 RPC 超时（毫秒）。 */
-    public static final ConfigValue<Integer> DATA_TIMEOUT_MS;
-    /** 本地重试队列上限（条）。超出后丢弃最旧的并告警。 */
-    public static final ConfigValue<Integer> DATA_OUTBOX_MAX;
     /** 管理面板保留的当局事件条数（仅内存环形缓冲，不落盘）。 */
     public static final ConfigValue<Integer> DATA_RECENT_EVENTS;
 
@@ -68,11 +54,7 @@ public final class CCNRRPConfig {
         OFFLINE_GRACE_SECONDS = b.comment("角色 alive 但玩家离线超过该秒数（轮询兜底）补判死").define("offlineGraceSeconds", 10);
         OFFLINE_POLL_SECONDS = b.comment("掉线判死兜底轮询间隔（秒）").define("offlinePollSeconds", 5);
         b.pop();
-        b.push("event");
-        EVENT_EVAL_INTERVAL_TICKS = b.comment("事件触发器求值间隔（tick，20t=1秒）").define("evalIntervalTicks", 20);
-        b.pop();
         b.push("spawn");
-        SPAWN_POLL_TICKS = b.comment("复活波/团队创建轮询间隔（tick）").define("pollTicks", 20);
         SPAWN_DELAY_TICKS = b.comment("部署延迟（tick）").define("deployDelayTicks", 5);
         b.pop();
         b.push("level");
@@ -89,11 +71,6 @@ public final class CCNRRPConfig {
         KILL_NOTICE_OFFSET = b.comment("击杀友好提示距聊天区上方的额外间距（像素）").define("noticeOffset", 4);
         b.pop();
         b.push("data");
-        DATA_ENABLED = b.comment("上报/确认数据服务（CCNR-Data）。false=完全不上报，且界面不显示等级").define("enabled", true);
-        DATA_TARGET = b.comment("数据服务地址 host:port").define("target", "127.0.0.1:8081");
-        DATA_SERVER_ID = b.comment("本服务器在数据侧的标识（多服务器/多分区必须各不相同）").define("serverId", "ccnr-rp");
-        DATA_TIMEOUT_MS = b.comment("单次 RPC 超时（毫秒）").define("timeoutMs", 5000);
-        DATA_OUTBOX_MAX = b.comment("本地重试队列上限（条）；超出后丢弃最旧的并告警").define("outboxMax", 8192);
         DATA_RECENT_EVENTS = b.comment("管理面板保留的当局事件条数（内存环形缓冲，不落盘）").define("recentEvents", 200);
         b.pop();
         SPEC = b.build();
@@ -109,8 +86,6 @@ public final class CCNRRPConfig {
                 "deathCooldownMinutes",
                 "offlineGraceSeconds",
                 "offlinePollSeconds",
-                "evalIntervalTicks",
-                "pollTicks",
                 "deployDelayTicks",
                 "base",
                 "pow",
@@ -127,8 +102,6 @@ public final class CCNRRPConfig {
         o.addProperty("deathCooldownMinutes", DEATH_COOLDOWN_MINUTES.get());
         o.addProperty("offlineGraceSeconds", OFFLINE_GRACE_SECONDS.get());
         o.addProperty("offlinePollSeconds", OFFLINE_POLL_SECONDS.get());
-        o.addProperty("evalIntervalTicks", EVENT_EVAL_INTERVAL_TICKS.get());
-        o.addProperty("pollTicks", SPAWN_POLL_TICKS.get());
         o.addProperty("deployDelayTicks", SPAWN_DELAY_TICKS.get());
         o.addProperty("base", LEVEL_BASE.get());
         o.addProperty("pow", LEVEL_POW.get());
@@ -161,8 +134,6 @@ public final class CCNRRPConfig {
                 case "deathCooldownMinutes" -> DEATH_COOLDOWN_MINUTES.set(Integer.parseInt(value.trim()));
                 case "offlineGraceSeconds" -> OFFLINE_GRACE_SECONDS.set(Integer.parseInt(value.trim()));
                 case "offlinePollSeconds" -> OFFLINE_POLL_SECONDS.set(Integer.parseInt(value.trim()));
-                case "evalIntervalTicks" -> EVENT_EVAL_INTERVAL_TICKS.set(Integer.parseInt(value.trim()));
-                case "pollTicks" -> SPAWN_POLL_TICKS.set(Integer.parseInt(value.trim()));
                 case "deployDelayTicks" -> SPAWN_DELAY_TICKS.set(Integer.parseInt(value.trim()));
                 case "base" -> LEVEL_BASE.set(Double.parseDouble(value.trim()));
                 case "pow" -> LEVEL_POW.set(Double.parseDouble(value.trim()));

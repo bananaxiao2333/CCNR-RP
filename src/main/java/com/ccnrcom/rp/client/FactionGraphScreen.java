@@ -19,7 +19,7 @@ import net.minecraft.network.chat.Component;
 
 /**
  * 关系测定图（全屏）：每个阵营 = 徽章 + 名称标签；有关系的阵营对之间连线
- * （白=中立 / 红=敌对 / 绿=友好）。可拖动平移、滚轮缩放，Esc 关闭返回。
+ * （点线中立 / 虚线敌对 / 实线友好）。可拖动平移、滚轮缩放，Esc 关闭返回。
  * 打开时作为独立全屏 Screen 显示（下层管理面板暂时隐藏，与部署点弹窗同逻辑）。
  */
 public final class FactionGraphScreen extends Screen {
@@ -34,11 +34,13 @@ public final class FactionGraphScreen extends Screen {
     private double offsetX = 0;
     private double offsetY = 0;
     private double scale = 1.0;
-    private static final double MIN_SCALE = 0.4;
+    private static final double MIN_SCALE = 0.15;
     private static final double MAX_SCALE = 3.0;
-    private boolean dragging = false;
+    private boolean positioned;
 
-    private static final int CLOSE_SIZE = 20;
+    private static final int CLOSE_WIDTH = 46;
+    private static final int CLOSE_HEIGHT = 20;
+    private static final int BAR_HEIGHT = 36;
     private static final int CLOSE_X = 8;
     private static final int CLOSE_Y = 8;
 
@@ -64,9 +66,10 @@ public final class FactionGraphScreen extends Screen {
         }
         // 环形布局：圆心 (0,0)，半径随数量缩放，均匀分布
         int n = facs.size();
-        double radius = 150 + 40.0 * Math.sqrt(n);
+        double radius = n == 1 ? 0 : 150 + 40.0 * Math.sqrt(n);
+        double rotation = n % 2 == 0 ? Math.PI / n : 0;
         for (int i = 0; i < n; i++) {
-            double ang = 2 * Math.PI * i / n - Math.PI / 2;
+            double ang = 2 * Math.PI * i / n - Math.PI / 2 + rotation;
             nodes.add(new Node(facs.get(i), radius * Math.cos(ang), radius * Math.sin(ang)));
         }
         Map<String, String> byPair = new LinkedHashMap<>();
@@ -106,7 +109,7 @@ public final class FactionGraphScreen extends Screen {
         for (Node n : nodes) {
             int x = cx + (int) Math.round(offsetX + n.x() * scale);
             int y = cy + (int) Math.round(offsetY + n.y() * scale);
-            int r = Math.max(10, (int) Math.round(14 * scale));
+            int r = badgeRadius();
             double dx = mouseX - x;
             double dy = mouseY - y;
             if (dx * dx + dy * dy <= (r + 4.0) * (r + 4.0)) {
@@ -116,12 +119,30 @@ public final class FactionGraphScreen extends Screen {
         return null;
     }
 
-    // ---------- 拖动 / 缩放 ----------
+    @Override
+    protected void init() {
+        if (positioned || nodes.isEmpty()) {
+            return;
+        }
+        double radius = Math.hypot(nodes.get(0).x(), nodes.get(0).y());
+        if (radius > 0) {
+            int diameter = Math.min(width - 112, height - 2 * BAR_HEIGHT - 60);
+            scale = Math.max(MIN_SCALE, Math.min(1.0, diameter / (2 * radius)));
+        }
+        positioned = true;
+    }
+
+    private int badgeRadius() {
+        return Math.max(12, (int) Math.round(22 * scale));
+    }
+
+    private boolean inCanvas(double y) {
+        return y >= BAR_HEIGHT && y < height - BAR_HEIGHT;
+    }
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dx, double dy) {
-        if (button == 0) {
-            dragging = true;
+        if (button == 0 && inCanvas(mouseY)) {
             offsetX += dx;
             offsetY += dy;
             return true;
@@ -130,15 +151,10 @@ public final class FactionGraphScreen extends Screen {
     }
 
     @Override
-    public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (button == 0) {
-            dragging = false;
-        }
-        return super.mouseReleased(mouseX, mouseY, button);
-    }
-
-    @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (!inCanvas(mouseY)) {
+            return false;
+        }
         // 以光标为锚点缩放
         double prev = scale;
         scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, scale * (delta > 0 ? 1.15 : 1 / 1.15)));
@@ -148,13 +164,13 @@ public final class FactionGraphScreen extends Screen {
         return true;
     }
 
+    private boolean overClose(double x, double y) {
+        return x >= CLOSE_X && x < CLOSE_X + CLOSE_WIDTH && y >= CLOSE_Y && y < CLOSE_Y + CLOSE_HEIGHT;
+    }
+
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0
-                && mouseX >= CLOSE_X
-                && mouseX <= CLOSE_X + CLOSE_SIZE
-                && mouseY >= CLOSE_Y
-                && mouseY <= CLOSE_Y + CLOSE_SIZE) {
+        if (button == 0 && overClose(mouseX, mouseY)) {
             onClose();
             return true;
         }
@@ -175,16 +191,15 @@ public final class FactionGraphScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        // 深色全屏底
         g.fill(0, 0, width, height, RpTheme.SURFACE_SCREEN);
-        RpTheme.scanlines(g, 0, 0, width, height);
+        g.enableScissor(0, BAR_HEIGHT, width, height - BAR_HEIGHT);
 
         var font = Minecraft.getInstance().font;
         int cx = width / 2;
         int cy = height / 2;
 
         // 悬停高亮：鼠标放在某阵营图标上时，保留该阵营 + 其连线 + 直接相连阵营（连线/图标），其余全部变暗
-        Node hover = hoveredNode(mouseX, mouseY);
+        Node hover = inCanvas(mouseY) ? hoveredNode(mouseX, mouseY) : null;
         Set<String> keep = new HashSet<>();
         if (hover != null) {
             keep.add(str(hover.faction(), "id"));
@@ -206,88 +221,109 @@ public final class FactionGraphScreen extends Screen {
             boolean dim = hover != null
                     && !e[0].equals(str(hover.faction(), "id"))
                     && !e[1].equals(str(hover.faction(), "id"));
-            int color = edgeColor(e[2]);
-            if (dim) {
-                color = RpTheme.alphaBlend(color, 0x32); // 低透明度 → 变暗
-            }
+            int color = dim ? RpTheme.PANEL_BORDER : RpTheme.TEXT_PRIMARY;
             int x1 = cx + (int) Math.round(offsetX + na.x() * scale);
             int y1 = cy + (int) Math.round(offsetY + na.y() * scale);
             int x2 = cx + (int) Math.round(offsetX + nb.x() * scale);
             int y2 = cy + (int) Math.round(offsetY + nb.y() * scale);
-            drawLine(g, x1, y1, x2, y2, color);
+            drawLine(g, x1, y1, x2, y2, color, RelationType.parse(e[2]));
         }
 
-        // 节点：徽章 + 名称（悬停时保留悬停阵营与直接相连阵营，其余盖半透明深色罩变暗）
+        // 节点：徽章 + 名称（悬停时保留悬停阵营与直接相连阵营，淡化无关阵营）
         for (Node n : nodes) {
             int x = cx + (int) Math.round(offsetX + n.x() * scale);
             int y = cy + (int) Math.round(offsetY + n.y() * scale);
-            int r = Math.max(10, (int) Math.round(14 * scale));
+            int r = badgeRadius();
             boolean dim = hover != null && !keep.contains(str(n.faction(), "id"));
-            RpIcons.factionBadge(g, x, y, r, n.faction(), false);
+            // 先遮住穿过徽章的连线，透明图形内部保持干净。
+            RpRoundRect.fill(
+                    g, x - r - 2, y - r - 2, x + r + 2, y + r + 2, RpTheme.RADIUS_MEDIUM, RpTheme.SURFACE_SCREEN);
+            RpIcons.factionBadge(g, x, y, r, n.faction(), n == hover);
             if (dim) {
-                RpIcons.circle(g, x, y, r + 1, RpTheme.SURFACE_DISC);
+                RpRoundRect.fill(
+                        g,
+                        x - r - 1,
+                        y - r - 1,
+                        x + r + 1,
+                        y + r + 1,
+                        RpTheme.RADIUS_MEDIUM,
+                        RpTheme.alphaBlend(RpTheme.BLACK, 160));
             }
             String name = str(n.faction(), "name");
             if (name.isBlank()) {
                 name = str(n.faction(), "id");
             }
-            g.drawCenteredString(
-                    font, Component.literal(name), x, y + r + 3, dim ? RpTheme.TEXT_DIM : RpTheme.TEXT_PRIMARY);
+            String label = RpTheme.clip(font, name, n == hover ? width - 24 : 100);
+            int labelX = x - font.width(label) / 2;
+            int labelY = y + r + 4;
+            RpRoundRect.fill(
+                    g, labelX - 3, labelY - 2, labelX + font.width(label) + 3, labelY + 11, 3f, RpTheme.SURFACE_SCREEN);
+            g.drawString(font, label, labelX, labelY, dim ? RpTheme.TEXT_SECONDARY : RpTheme.TEXT_PRIMARY, false);
+            if (n == hover) {
+                g.fill(labelX, labelY + 10, labelX + font.width(label), labelY + 11, RpTheme.TEXT_PRIMARY);
+            }
         }
+        if (nodes.isEmpty()) {
+            String empty =
+                    Component.translatable("ccnr_rp.gui.admin.graph.empty").getString();
+            g.drawString(font, empty, cx - font.width(empty) / 2, cy - 4, RpTheme.TEXT_SECONDARY, false);
+        }
+        g.disableScissor();
 
-        // 图例 + 操作提示（左上角）
-        int ly = 30;
-        g.drawString(font, Component.translatable("ccnr_rp.gui.admin.graph.legend"), 10, ly, RpTheme.TEXT_SECONDARY);
-        ly += 12;
-        legendLine(g, 10, ly, RpTheme.NEUTRAL, "ccnr_rp.gui.admin.graph.neutral");
-        ly += 12;
-        legendLine(g, 10, ly, RpTheme.RED, "ccnr_rp.gui.admin.graph.hostile");
-        ly += 12;
-        legendLine(g, 10, ly, RpTheme.FRIENDLY, "ccnr_rp.gui.admin.graph.friendly");
-        ly += 16;
-        g.drawString(font, Component.translatable("ccnr_rp.gui.admin.graph.hint"), 10, ly, RpTheme.TEXT_DIM);
-
-        // 标题 + 关闭按钮
-        g.drawCenteredString(
-                font, Component.translatable("ccnr_rp.gui.admin.graph.title"), width / 2, 12, RpTheme.CYAN);
-        RpRoundRect.outlined(
+        g.fill(0, 0, width, BAR_HEIGHT, RpTheme.SURFACE_CARD);
+        int lx = legendLine(g, width - 12, RelationType.FRIENDLY, "ccnr_rp.gui.admin.graph.friendly");
+        lx = legendLine(g, lx, RelationType.HOSTILE, "ccnr_rp.gui.admin.graph.hostile");
+        lx = legendLine(g, lx, RelationType.NEUTRAL, "ccnr_rp.gui.admin.graph.neutral");
+        int titleX = CLOSE_X + CLOSE_WIDTH + 12;
+        if (lx - titleX >= font.width(title)) {
+            g.drawString(font, title, titleX, 14, RpTheme.TEXT_PRIMARY, false);
+        }
+        RpButton.draw(
                 g,
                 CLOSE_X,
                 CLOSE_Y,
-                CLOSE_X + CLOSE_SIZE,
-                CLOSE_Y + CLOSE_SIZE,
-                2,
-                RpTheme.PANEL_BORDER,
-                RpTheme.TRANSPARENT);
-        g.drawCenteredString(font, Component.literal("✕"), CLOSE_X + CLOSE_SIZE / 2, CLOSE_Y + 4, RpTheme.TEXT_PRIMARY);
-    }
-
-    private void legendLine(GuiGraphics g, int x, int y, int color, String key) {
-        g.fill(x, y + 4, x + 14, y + 6, color);
-        g.drawString(Minecraft.getInstance().font, Component.translatable(key), x + 20, y, RpTheme.TEXT_SECONDARY);
-    }
-
-    private static int edgeColor(String type) {
-        RelationType t = RelationType.parse(type);
-        if (t == RelationType.HOSTILE) {
-            return RpTheme.RED;
+                CLOSE_X + CLOSE_WIDTH,
+                CLOSE_Y + CLOSE_HEIGHT,
+                Component.translatable("ccnr_rp.gui.admin.field.close").getString(),
+                overClose(mouseX, mouseY) ? RpTheme.PANEL_BORDER_BRIGHT : RpTheme.PANEL_BORDER,
+                false);
+        String hint = Component.translatable("ccnr_rp.gui.admin.graph.hint").getString();
+        List<String> lines = RpTheme.wrapText(font, hint, width - 24);
+        int y = height - BAR_HEIGHT / 2 - (lines.size() > 1 ? 11 : 4);
+        for (String line : lines) {
+            g.drawString(font, line, cx - font.width(line) / 2, y, RpTheme.TEXT_SECONDARY, false);
+            y += 14;
         }
-        if (t == RelationType.FRIENDLY) {
-            return RpTheme.FRIENDLY;
-        }
-        return RpTheme.NEUTRAL; // 中立 = 白
     }
 
-    /** 屏幕空间直线（逐点填充，1px）。 */
-    private static void drawLine(GuiGraphics g, int x1, int y1, int x2, int y2, int color) {
-        double dx = x2 - x1;
-        double dy = y2 - y1;
-        double len = Math.max(1, Math.sqrt(dx * dx + dy * dy));
-        int steps = (int) Math.ceil(len / 2.0);
+    private int legendLine(GuiGraphics g, int right, RelationType type, String key) {
+        Component label = Component.translatable(key);
+        int x = right - font.width(label);
+        drawLine(g, x - 24, 18, x - 6, 18, RpTheme.TEXT_PRIMARY, type);
+        g.drawString(font, label, x, 14, RpTheme.TEXT_SECONDARY, false);
+        return x - 36;
+    }
+
+    /** 样式按屏幕像素计，缩放和平移不会拉伸虚线，图例和实际边共用同一笔画。 */
+    private static void drawLine(GuiGraphics g, int x1, int y1, int x2, int y2, int color, RelationType type) {
+        int dx = x2 - x1;
+        int dy = y2 - y1;
+        int steps = Math.max(1, Math.max(Math.abs(dx), Math.abs(dy)));
+        boolean friendly = type == RelationType.FRIENDLY;
+        if (!friendly) {
+            steps = Math.max(1, (int) Math.ceil(Math.hypot(dx, dy)));
+        }
+        int screenW = g.guiWidth();
+        int screenH = g.guiHeight();
         for (int i = 0; i <= steps; i++) {
-            int x = x1 + (int) Math.round(dx * i / steps);
-            int y = y1 + (int) Math.round(dy * i / steps);
-            g.fill(x, y, x + 1, y + 1, color);
+            if (!friendly && (type == RelationType.HOSTILE ? i % 10 >= 6 : i % 4 != 0)) {
+                continue;
+            }
+            int x = x1 + (int) Math.round((double) dx * i / steps);
+            int y = y1 + (int) Math.round((double) dy * i / steps);
+            if (x >= 0 && x < screenW && y >= 0 && y < screenH) {
+                g.fill(x, y, x + 1, y + 1, color);
+            }
         }
     }
 }

@@ -26,9 +26,9 @@ public final class RpRelationTab {
     private int px1, py1, px2, py2;
     private int listX1, listX2, listY1, listY2;
     private int scroll = 0;
-    private static final int ROW_H = 20;
+    private static final int ROW_H = 22;
     /** 表头带高度：表头独立一行，行列表从表头下方开始，避免表头与首行文字重叠。 */
-    private static final int HDR = 13;
+    private static final int HDR = 17;
 
     private EditBox fromBox;
     private EditBox toBox;
@@ -79,9 +79,21 @@ public final class RpRelationTab {
         // 阵营下拉宽度（留出注入按钮空间）
         ddW = Math.max(60, Math.min(ew - INJECT_W - 6, ew * 55 / 100));
         if (fromBox == null) {
-            fromBox = new EditBox(Minecraft.getInstance().font, ex, listY1 + 38, ew, 18, Component.literal("from"));
+            fromBox = new RpEditBox(
+                    Minecraft.getInstance().font,
+                    ex,
+                    listY1 + 38,
+                    ew,
+                    18,
+                    Component.translatable("ccnr_rp.gui.admin.relation.from"));
             fromBox.setMaxLength(256);
-            toBox = new EditBox(Minecraft.getInstance().font, ex, listY1 + 94, ew, 18, Component.literal("to"));
+            toBox = new RpEditBox(
+                    Minecraft.getInstance().font,
+                    ex,
+                    listY1 + 94,
+                    ew,
+                    18,
+                    Component.translatable("ccnr_rp.gui.admin.relation.to"));
             toBox.setMaxLength(256);
         } else {
             fromBox.setX(ex);
@@ -576,11 +588,12 @@ public final class RpRelationTab {
                 font,
                 Component.translatable("ccnr_rp.gui.admin.relation.list").getString() + " (" + rules.size() + ")",
                 listX1 + 4,
-                listY1 + 1,
-                RpTheme.TEXT_DIM);
+                listY1 + 3,
+                RpTheme.TEXT_SECONDARY,
+                false);
         // 表头带与行列表分隔线（避免表头文字压到首行）
         RpTheme.listHeaderRule(g, listX1, listX2, listY1 + HDR - 1);
-        g.enableScissor(listX1, listY1 + HDR, listX2, listY2);
+        RpTheme.scissor(g, listX1, listY1 + HDR, listX2, listY2);
         for (int i = 0; i < rules.size(); i++) {
             int ry = listY1 + HDR + (i - scroll) * ROW_H;
             if (ry < listY1 - ROW_H || ry > listY2) {
@@ -604,8 +617,14 @@ public final class RpRelationTab {
             String tag = typeTag(type);
             int labelMax = (listX2 - listX1) - 4 - 6 - font.width(tag) - 6;
             String label = clip(font, raw, Math.max(20, labelMax));
-            g.drawString(font, label, listX1 + 4, ry + 5, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_PRIMARY);
-            g.drawString(font, tag, listX1 + 4 + font.width(label) + 6, ry + 5, typeColor(type));
+            g.drawString(font, label, listX1 + 4, ry + 6, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_PRIMARY, false);
+            g.drawString(
+                    font,
+                    tag,
+                    listX1 + 4 + font.width(label) + 6,
+                    ry + 6,
+                    sel ? RpTheme.ACCENT_TEXT : typeColor(type),
+                    false);
         }
         g.disableScissor();
 
@@ -617,9 +636,15 @@ public final class RpRelationTab {
                 Component.translatable("ccnr_rp.gui.admin.relation.from"),
                 ex,
                 listY1 + 4,
-                RpTheme.TEXT_SECONDARY);
+                RpTheme.TEXT_SECONDARY,
+                false);
         g.drawString(
-                font, Component.translatable("ccnr_rp.gui.admin.relation.to"), ex, listY1 + 60, RpTheme.TEXT_SECONDARY);
+                font,
+                Component.translatable("ccnr_rp.gui.admin.relation.to"),
+                ex,
+                listY1 + 60,
+                RpTheme.TEXT_SECONDARY,
+                false);
         // 阵营下拉 + 注入按钮（from/to 各一）
         drawDropdown(g, mx, my, true);
         drawDropdown(g, mx, my, false);
@@ -654,8 +679,13 @@ public final class RpRelationTab {
                         case 1 -> "ccnr_rp.gui.admin.relation.type_hostile";
                         default -> "ccnr_rp.gui.admin.relation.type_friendly";
                     };
-            g.drawCenteredString(
-                    font, Component.translatable(key), bx + bw / 2, ey + 5, sel ? color : RpTheme.TEXT_PRIMARY);
+            RpAdminScreen.centered(
+                    g,
+                    font,
+                    Component.translatable(key).getString(),
+                    bx + bw / 2,
+                    ey + 5,
+                    sel ? color : RpTheme.TEXT_PRIMARY);
         }
         // 操作按钮：新增 / 保存 / 删除
         int ay = actionY();
@@ -691,12 +721,21 @@ public final class RpRelationTab {
                 true);
         // 提示
         if (System.currentTimeMillis() < noticeUntil) {
-            g.drawCenteredString(font, Component.literal(notice), (px1 + px2) / 2, py2 - 24, RpTheme.TEXT_SECONDARY);
+            RpAdminScreen.centered(
+                    g,
+                    font,
+                    RpTheme.clip(font, notice, px2 - px1 - 24),
+                    (px1 + px2) / 2,
+                    py2 - 24,
+                    RpTheme.TEXT_SECONDARY);
         }
-        g.drawString(font, Component.translatable("ccnr_rp.gui.admin.relation.hint"), ex, py2 - 40, RpTheme.TEXT_DIM);
-        // 输入框背景（EditBox 自身绘制，此处仅补充面板底色一致性）
-        g.fill(ex - 1, listY1 + 37, ex + (px2 - ex - 12) + 1, listY1 + 57, RpTheme.SURFACE_INSET);
-        g.fill(ex - 1, listY1 + 93, ex + (px2 - ex - 12) + 1, listY1 + 113, RpTheme.SURFACE_INSET);
+        g.drawString(
+                font,
+                Component.translatable("ccnr_rp.gui.admin.relation.hint"),
+                ex,
+                py2 - 40,
+                RpTheme.TEXT_SECONDARY,
+                false);
     }
 
     // ---------- 阵营下拉渲染 ----------
@@ -728,7 +767,8 @@ public final class RpRelationTab {
                 Component.literal(clip(font, label, ddW - 18)),
                 ex + 4,
                 y + 3,
-                facs.isEmpty() || idx < 0 || idx >= facs.size() ? RpTheme.TEXT_DIM : RpTheme.TEXT_PRIMARY);
+                facs.isEmpty() || idx < 0 || idx >= facs.size() ? RpTheme.TEXT_SECONDARY : RpTheme.TEXT_PRIMARY,
+                false);
         // 下拉箭头（小三角）
         int cx = ex + ddW - 8;
         int cy = y + DD_H / 2;
@@ -759,7 +799,7 @@ public final class RpRelationTab {
         // 阵营多于可见行时右侧让出 6px 滚动条槽（浮层内同样「可滚 = 可拖」）
         boolean overflow = facs.size() > DD_MAX_VISIBLE;
         int rowX2 = ex + ddW - (overflow ? 7 : 1);
-        g.enableScissor(ex, top, ex + ddW, top + h);
+        RpTheme.scissor(g, ex, top, ex + ddW, top + h);
         for (int i = scroll; i < facs.size() && i < scroll + DD_MAX_VISIBLE; i++) {
             int y1 = ddPopupItemY(isFrom, i);
             int y2 = y1 + DD_ITEM_H;
@@ -771,7 +811,8 @@ public final class RpRelationTab {
                     Component.literal(clip(font, facLabel(facs.get(i)), ddW - 14)),
                     ex + 5,
                     y1 + 3,
-                    RpTheme.popupRowText(cur2, hov));
+                    RpTheme.popupRowText(cur2, hov),
+                    false);
         }
         g.disableScissor();
         if (overflow) {

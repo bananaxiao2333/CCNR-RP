@@ -26,23 +26,20 @@
 - 冷却：死亡时 `cooldownUntil = now + deathCooldownMinutes`（serverconfig，默认 30）；GUI/命令可查倒计时。
 
 ## 3. 角色管理界面（客户端）
-- 入口：`/rp ui` 或按键（`key.ccnr_rp.character_menu`，默认 K；分类 `key.categories.ccnr_rp`）。
-- 布局：左侧角色列表（名称/阵营徽标/状态/冷却倒计时）；右侧详情与操作：
-  - 创建表单（名字、阵营下拉、职业下拉[按所选阵营过滤]、背景文本域）
-  - 皮肤区：列出可用皮肤缩略图 + "上传新皮肤"（本地文件路径输入或客户端 `config/ccnr_rp/skins/` 文件列表）
-  - 操作按钮：选择、部署（selfDeploy 校验在 P8 生效）、切换观察、删除（二次确认）
+- 入口：按键（`key.ccnr_rp.character_menu`，默认 K；分类 `key.categories.ccnr_rp`）。
+- 2.29.0 的 K 页分为阵营、职业、武器库三栏。选择职业后可按分类查看物品，切换分类保留本职业选择。同一槽位只能选一件。
+- 「清空选择」取消所有已选条目。部署按原规则重置背包，仅发放当前职业选中的物品，未选即空装。详见[职业与武器库](03-profession.md)。
 - 服务端校验所有增删改（客户端仅 UI，权力在服务端）。
 
-## 4. 网络（ccnr_rp:main，SimpleChannel，version=1）
-C2S：`RequestCharacterListC2S`、`CharacterCreateC2S`、`CharacterSelectC2S`、`CharacterDeleteC2S`、
-`CharacterObserveC2S`、`CharacterDeployC2S`、`SkinUploadPartC2S {charId,index,total,data}`、`SkinUploadCommitC2S`。
-S2C：`CharacterListS2C`（登录/请求全量）、`CharacterUpdateS2C`、`CharacterRemoveS2C`、`SkinSyncS2C {charId,data,hash}`、
-`SkinRemoveS2C`、`ErrorS2C {code,messageKey,args}`。
+## 4. 网络（ccnr_rp:main，SimpleChannel，协议 3）
+
+客户端与服务端均须升级至 2.29.0。`ArmoryDeployC2S` 携带职业编号、选中的条目编号与重新部署标记。服务端按职业核对条目和槽位，客户端不能指定发放物品或 NBT。
+
+`ArmoryEditC2S` 用于管理端上架与删除。上架物品栈来自服务端读取的管理员主手。
 - 皮肤上传分包容量 32KB/包；服务端重组后校验并落盘，成功后广播；失败回 `ErrorS2C`。
 
 ## 5. 命令（玩家层）
-`/rp character create|list|info <id>|select <id>|delete <id>|cooldown <id>|observe <id>|activate <id>|deploy <id>`。
-（deploy/observe 的服务端规则见 docs/05 状态机与 docs/09 刷新框架。）
+`/rp character list` 请求最新档案，`/rp character cooldown` 查询状态与冷却。`/rp character deploy <职业编号>` 不携带武器库选择，通过部署校验后为空装。需要携带物品时请使用 K 页。
 
 ## 6. WBS 小任务
 1. CharacterData + `CharacterStore`（CRUD/原子写/损坏 .bak 恢复/贪心"每玩家单 alive"约束）；2. 网络通道 + 包注册；

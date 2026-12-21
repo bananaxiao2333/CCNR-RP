@@ -18,8 +18,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * CCNR-RP 管理器（管理员，需权限节点）—— 三页签：
- * 设置（入服规则）/ 职业 CRUD / 阵营 CRUD。全部写入 config/ccnr_rp/factions.json + settings.json。
+ * CCNR-RP 管理器（管理员，需权限节点）。
  * 从 K 面板页眉「管理」进入；仅管理员可修改（服务端二次校验）。
  */
 public class RpAdminScreen extends Screen {
@@ -30,23 +29,22 @@ public class RpAdminScreen extends Screen {
     private static final int TAB_PROFESSION = 1;
     private static final int TAB_FACTION = 2;
     private static final int TAB_GROUPS = 3;
-    private static final int TAB_EVENT = 4;
-    private static final int TAB_PHASE = 5;
-    private static final int TAB_WAVE = 6;
-    private static final int TAB_LIMITS = 7;
-    private static final int TAB_XP = 8;
-    private static final int TAB_RELATION = 9;
-    private static final int TAB_VARIABLES = 10;
+    private static final int TAB_RELATION = 4;
 
     private int tab = TAB_SETTINGS;
-    /** 经验规则页签（经验系统 v3）：自包含编辑器；首次使用才构造（避免构造期 this 逃逸）。 */
-    private RpRulesTab rulesTab;
-    /** 关系管理页签（关系系统）：规则列表 + 编辑器 + 测定图入口；与经验规则页签并列。 */
+    /** 关系管理页签（关系系统）：规则列表 + 编辑器 + 测定图入口。 */
     private RpRelationTab relationTab;
     /** 阵营组页签（阵营组即关系声明的批量容器）：组列表 + 编辑器；与关系管理页签并列。 */
     private RpGroupsTab groupsTab;
-    /** 自定义设定页签：全局变量 CRUD + 取值预览 + 预设值/预设方案一键切换；与阵营组页签并列。 */
-    private RpVariablesTab variablesTab;
+
+    private void openArmory() {
+        if (selProfId.isBlank()) {
+            notice = Component.translatable("ccnr_rp.gui.admin.notice.select_profession_first")
+                    .getString();
+            return;
+        }
+        Minecraft.getInstance().setScreen(new ArmoryAdminScreen(this, selProfId));
+    }
     // 页签栏横向滚动（过窄时可滚动，滚动条可拖拽）
     private int tabScroll = 0;
     private int maxTabScroll = 0;
@@ -57,13 +55,6 @@ public class RpAdminScreen extends Screen {
     private int tabThumbW = 0;
     private static final int TAB_SB_Y = 64; // 滚动条轨道 y（页签栏下方）
     private static final int TAB_SB_H = 4;
-
-    private RpRulesTab rulesTab() {
-        if (rulesTab == null) {
-            rulesTab = new RpRulesTab(this);
-        }
-        return rulesTab;
-    }
 
     private RpRelationTab relationTab() {
         if (relationTab == null) {
@@ -79,22 +70,10 @@ public class RpAdminScreen extends Screen {
         return groupsTab;
     }
 
-    private RpVariablesTab variablesTab() {
-        if (variablesTab == null) {
-            variablesTab = new RpVariablesTab(this);
-        }
-        return variablesTab;
-    }
-
-    /** 页签内部切换子页签时重建控件（clearWidgets + 重新注册当前子页签的输入框）。 */
-    void rebuildForTab() {
-        rebuild();
-    }
-
     private int px1, py1, px2, py2;
     private int listX1, listX2, listY1, listY2;
     /** 通用列表表头带高度：表头占独立一行，行列表从表头下方开始，避免表头与首行文字重叠。 */
-    private static final int LIST_HDR_H = 13;
+    private static final int LIST_HDR_H = 17;
 
     private final List<int[]> rowBounds = new ArrayList<>();
     private int closeX1, closeY1, closeX2, closeY2;
@@ -104,14 +83,9 @@ public class RpAdminScreen extends Screen {
 
     private String selProfId = "";
     private String selFactionId = "";
-    private String selSelId = "";
-    private String selLimitId = "";
-    private int limitTypeIdx = 0;
     private int factionIdx = 0;
     private int iconIdx = 0;
     private int tierIdx = 1;
-    /** 阵营入场电影开关（per-faction 编辑态：cinematicBlackScreen）。 */
-    private boolean facCinBlack = true;
 
     private EditBox unlockLevelBox;
     /** serverconfig 程序化设定：key → 数值输入框（设定标签）。 */
@@ -226,26 +200,6 @@ public class RpAdminScreen extends Screen {
     /** 句子行拖拽手柄命中区（x1,y1,x2,y2,idx）。 */
     private final List<int[]> rdHandleBounds = new ArrayList<>();
 
-    // 行为序列编辑器（流程编辑器，P1.4）：弹窗管理 WAIT/WAVE/COMMAND/FORCE_PICK 步骤（仿出生点弹窗）
-    private boolean seqModalOpen = false;
-    private String seqModalTitle = "";
-    private final List<JsonObject> seqSteps = new ArrayList<>();
-    private int stepSel = -1;
-    private int seqScroll = 0;
-    private JsonArray editedSequence = null; // 弹窗保存后的序列（主表单保存时优先写入 "sequence"）
-    private final java.util.Map<String, EditBox> seqBoxes = new java.util.LinkedHashMap<>();
-    private int sqX1, sqY1, sqX2, sqY2;
-    private int sqListY1, sqListY2;
-    private int sqFieldX1, sqFieldY1, sqFieldX2, sqFieldY2;
-    private int sqRuleX1, sqRuleY1, sqRuleX2, sqRuleY2;
-    private int sqAddX1, sqAddY1, sqAddX2, sqAddY2;
-    private int sqSaveX1, sqSaveY1, sqSaveX2, sqSaveY2;
-    private int sqCancelX1, sqCancelY1, sqCancelX2, sqCancelY2;
-    private final List<int[]> sqStepBounds = new ArrayList<>();
-    private final List<int[]> sqUpBounds = new ArrayList<>();
-    private final List<int[]> sqDownBounds = new ArrayList<>();
-    private final List<int[]> sqDelBounds = new ArrayList<>();
-
     private EditBox idBox;
     private EditBox nameBox;
     private EditBox colorBox;
@@ -261,26 +215,17 @@ public class RpAdminScreen extends Screen {
     private int musicSugIdx = -1;
     private String lastMusicQuery = null;
     private final List<int[]> musicSugBounds = new ArrayList<>();
-    /** CMDCam 场景补全提示（阵营/职业/刷新波场景输入框共用）：当前过滤列表 / 选中索引 / 命中矩形 / 所属输入框。 */
+    /** CMDCam 场景补全提示（阵营/职业场景输入框共用）：当前过滤列表 / 选中索引 / 命中矩形 / 所属输入框。 */
     private List<String> camSugItems = new ArrayList<>();
 
     private int camSugIdx = -1;
     private String lastCamQuery = null;
     private final List<int[]> camSugBounds = new ArrayList<>();
     private EditBox camSugBox;
-    /** 限制目标补全（限制页「目标」输入框）：按当前类型补全阵营/职业 id；当前过滤列表 / 选中索引 / 命中矩形。 */
-    private List<String> limitTargetSugItems = new ArrayList<>();
-
-    private int limitTargetSugIdx = -1;
-    private String lastLimitTargetQuery = null;
-    private final List<int[]> limitTargetSugBounds = new ArrayList<>();
-    /** 通用 id 补全（刷新波职业/阵营/维度、设置页职业、序列弹窗波/职业/阵营）：数据源枚举 + 激活输入框 + 状态。 */
+    /** 通用 id 补全（首次入服职业、属性档案）：数据源枚举 + 激活输入框 + 状态。 */
     private enum SugSource {
         NONE,
         PROFESSION,
-        FACTION,
-        WAVE,
-        DIMENSION,
         /** 已注册属性 id（原版 + 已装 mod）：「阵营属性档案」弹窗的属性 id 输入框。 */
         ATTRIBUTE
     }
@@ -293,15 +238,9 @@ public class RpAdminScreen extends Screen {
     private String lastIdSugQuery = null;
     private final List<int[]> idSugBounds = new ArrayList<>();
     private EditBox profileBox;
-    private EditBox fld2Box;
-    private EditBox fld3Box;
-    private EditBox fld4Box;
     /** 输入框上方用途标签（x, y, key/raw text），rebuild 时清空重填。 */
     private final List<Object[]> fieldLabels = new ArrayList<>();
 
-    private boolean evState = true;
-    private int modeIdx = 0;
-    private int deployIdx = 0;
     // 影响确认弹窗
     private boolean impactOpen = false;
     private String impactTitle = "";
@@ -309,12 +248,6 @@ public class RpAdminScreen extends Screen {
     private int mX1, mY1, mX2, mY2;
     private int okX1, okY1, okX2, okY2;
     private int noX1, noY1, noX2, noY2;
-    // 保存装备二次确认弹窗（仿影响确认：手动绘制、无 widget；docs/01 §10 登记）
-    private boolean saveLoadoutOpen = false;
-    private String saveLoadoutTarget = ""; // 待确认的职业 id（确认后才发包）
-    private int slX1, slY1, slX2, slY2;
-    private int slOkX1, slOkY1, slOkX2, slOkY2;
-    private int slNoX1, slNoY1, slNoX2, slNoY2;
     /**
      * 影响预检在途/待确认的写队列（FIFO）。同一动作可能连发多笔写（如阵营表单保存 + 弹头单字段写），
      * 单槽字段会被后一笔覆盖：服务端首个预检回执到达时读到的已是后一笔载荷，前一笔被静默丢弃。
@@ -327,7 +260,20 @@ public class RpAdminScreen extends Screen {
     /** 一笔待执行的管理写（kind/action/payload）。 */
     private record PendingCrud(String kind, String action, JsonObject payload) {}
 
-    private static final String[] ICONS = {"hex", "shield", "claw", "storm", "eye", "target", "cross", "gear"};
+    private static final String[] ICONS = {
+        "hex",
+        "shield",
+        "claw",
+        "storm",
+        "eye",
+        "target",
+        "cross",
+        "gear",
+        "mono_admin",
+        "mono_nuclear",
+        "mono_qdf",
+        "mono_brial"
+    };
 
     /** 图标可选值 = 内置向量图形 + 服务器素材库图标（img: 中央下发），去重保序。 */
     private static java.util.List<String> iconOptions() {
@@ -345,17 +291,8 @@ public class RpAdminScreen extends Screen {
         "ccnr_rp.gui.admin.tab.profession",
         "ccnr_rp.gui.admin.tab.faction",
         "ccnr_rp.gui.admin.tab.groups",
-        "ccnr_rp.gui.admin.tab.event",
-        "ccnr_rp.gui.admin.tab.phase",
-        "ccnr_rp.gui.admin.tab.wave",
-        "ccnr_rp.gui.admin.tab.limits",
-        "ccnr_rp.gui.admin.tab.xp",
-        "ccnr_rp.gui.admin.tab.relation",
-        "ccnr_rp.gui.admin.tab.variables"
+        "ccnr_rp.gui.admin.tab.relation"
     };
-
-    /** 限制类型（部署人数上限规则）：GLOBAL=通用角色上限（职业无专属时兜底）/ FACTION=阵营上限 / PROFESSION=职业上限。 */
-    private static final String[] LIMIT_TYPES = {"GLOBAL", "FACTION", "PROFESSION"};
 
     /** 打开前的上层面板（K 面板）；关闭时返回。 */
     private final Screen parent;
@@ -404,21 +341,34 @@ public class RpAdminScreen extends Screen {
         }
     }
 
-    /** 经验规则页签向本屏幕注册输入框控件（addRenderableWidget 为 protected）。 */
+    static void centered(GuiGraphics g, net.minecraft.client.gui.Font font, String text, int x, int y, int color) {
+        g.drawString(font, text, x - font.width(text) / 2, y, color, false);
+    }
+
+    /** 独立页签向本屏幕注册输入框控件（addRenderableWidget 为 protected）。 */
     public void addXpWidget(net.minecraft.client.gui.components.AbstractWidget widget) {
         addRenderableWidget(widget);
     }
 
+    private float layoutScale = 1f;
+
     @Override
     protected void init() {
         open = this;
+        // 高 GUI 缩放下使用统一的逻辑画布。控件、鼠标和裁剪都按同一比例变换。
+        var window = Minecraft.getInstance().getWindow();
+        int screenW = window.getGuiScaledWidth();
+        int screenH = window.getGuiScaledHeight();
+        layoutScale = Math.min(1f, Math.min(screenW / 600f, screenH / 448f));
+        width = Math.round(screenW / layoutScale);
+        height = Math.round(screenH / layoutScale);
         int pw = Math.max(520, Math.min(width - 40, 760));
         int ph = Math.max(340, Math.min(height - 60, 470));
         px1 = (width - pw) / 2;
         py1 = (height - ph) / 2;
         px2 = px1 + pw;
         py2 = py1 + ph;
-        closeX1 = px2 - 26;
+        closeX1 = px2 - 54;
         closeY1 = py1 + 4;
         closeX2 = px2 - 8;
         closeY2 = py1 + 22;
@@ -426,7 +376,10 @@ public class RpAdminScreen extends Screen {
         listX2 = listX1 + Math.min(240, (px2 - px1) * 34 / 100);
         listY1 = py1 + 76;
         listY2 = py2 - 60;
-        RpChannels.sendToServer(new RpPackets.ManagerRequestC2S());
+        // 调整窗口也会触发 init。没有连接时不能请求快照。
+        if (Minecraft.getInstance().getConnection() != null) {
+            RpChannels.sendToServer(new RpPackets.ManagerRequestC2S());
+        }
         rebuild();
     }
 
@@ -443,7 +396,7 @@ public class RpAdminScreen extends Screen {
         // 页签栏几何是所有页签共用的，必须先填充（render/鼠标分发都依赖 rowBounds 前 8 项）。
         // 过窄时横向滚动：保持页签可读宽度，超出的部分通过 tabScroll 偏移 + 底部滚动条查看。
         int avail = px2 - px1 - 24; // 页签可用宽（左右各 12）
-        int tabW = Math.min(88, Math.max(76, avail / TABS.length));
+        int tabW = Math.min(88, Math.max(60, (avail + 4) / TABS.length - 4));
         int totalTab = TABS.length * (tabW + 4) - 4;
         maxTabScroll = Math.max(0, totalTab - avail);
         tabScroll = Math.max(0, Math.min(tabScroll, maxTabScroll));
@@ -452,20 +405,12 @@ public class RpAdminScreen extends Screen {
             int x = tx + i * (tabW + 4) - tabScroll;
             rowBounds.add(new int[] {x, py1 + 42, x + tabW, py1 + 62});
         }
-        if (tab == TAB_XP) {
-            rulesTab().rebuild(px1, py1, px2, py2);
-            return;
-        }
         if (tab == TAB_RELATION) {
             relationTab().rebuild(px1, py1, px2, py2);
             return;
         }
         if (tab == TAB_GROUPS) {
             groupsTab().rebuild(px1, py1, px2, py2);
-            return;
-        }
-        if (tab == TAB_VARIABLES) {
-            variablesTab().rebuild(px1, py1, px2, py2);
             return;
         }
         if (tab == TAB_SETTINGS) {
@@ -508,20 +453,13 @@ public class RpAdminScreen extends Screen {
         return switch (tab) {
             case TAB_PROFESSION -> ClientCharacterState.professions();
             case TAB_FACTION -> ClientCharacterState.factions();
-            case TAB_EVENT -> ClientCharacterState.managerEvents();
-            case TAB_PHASE -> ClientCharacterState.managerPhases();
-            case TAB_WAVE -> ClientCharacterState.managerWaves();
-            case TAB_LIMITS -> ClientCharacterState.deployLimits();
             default -> List.of();
         };
     }
 
     private int rowHeight() {
         return switch (tab) {
-            case TAB_PROFESSION -> 20;
-            case TAB_FACTION -> 22;
-            case TAB_EVENT, TAB_PHASE, TAB_WAVE -> 20;
-            case TAB_LIMITS -> 20;
+            case TAB_PROFESSION, TAB_FACTION -> 26;
             default -> 0;
         };
     }
@@ -531,10 +469,6 @@ public class RpAdminScreen extends Screen {
             case TAB_SETTINGS -> buildSettingsForm();
             case TAB_PROFESSION -> buildProfessionForm();
             case TAB_FACTION -> buildFactionForm();
-            case TAB_EVENT -> buildEventForm();
-            case TAB_PHASE -> buildPhaseForm();
-            case TAB_WAVE -> buildWaveForm();
-            case TAB_LIMITS -> buildLimitsForm();
             default -> {}
         }
     }
@@ -598,182 +532,6 @@ public class RpAdminScreen extends Screen {
         rebuild();
     }
 
-    private void buildEventForm() {
-        int x = listX2 + 10;
-        int w = px2 - 12 - x;
-        int y = py1 + 76;
-        JsonObject ev = selItem();
-        String id = ev == null ? "" : str(ev, "id");
-        boolean edit = !id.isBlank();
-        // ID 仅编辑模式锁定（创建模式必须可输入，否则无法新建）
-        idBox = mkBox(x, y, w, "ccnr_rp.gui.admin.field.id", id, edit);
-        y += 30;
-        boolean enabled = ev == null || !ev.has("enabled") || ev.get("enabled").getAsBoolean();
-        // 注意：不把 evState 写回 enabled——否则点击「启用」开关触发 rebuild() 时会被服务端快照覆盖，
-        // 导致开关看似点不动。evState 只在 selectEvent(item) 时从服务端同步一次。
-        fld3Box = mkBox(
-                x,
-                y,
-                w,
-                "ccnr_rp.gui.admin.field.duration_second",
-                ev == null ? "0" : num(ev, "durationSeconds", 0),
-                false);
-        y += 30;
-        // 管理快捷操作：启用开关 / 编辑行为序列 / 手动触发事件 —— 三个长按钮压成一行短按钮并排
-        boolean evEnabled = enabled;
-        buttonRow(
-                x,
-                y,
-                w,
-                20,
-                java.util.List.of(
-                        new ActButton(
-                                Component.translatable(
-                                                "ccnr_rp.gui.admin.label.enabled",
-                                                evEnabled
-                                                        ? Component.translatable("ccnr_rp.gui.admin.value.yes")
-                                                                .getString()
-                                                        : Component.translatable("ccnr_rp.gui.admin.value.no")
-                                                                .getString())
-                                        .getString(),
-                                1,
-                                () -> {
-                                    evState = !evState;
-                                    rebuild();
-                                }),
-                        new ActButton(
-                                Component.translatable("ccnr_rp.gui.admin.field.sequence")
-                                        .getString(),
-                                1,
-                                () -> openSequenceModal()),
-                        new ActButton(
-                                Component.translatable("ccnr_rp.gui.admin.field.trigger_event")
-                                        .getString(),
-                                0,
-                                () -> {
-                                    String evtId = idBox.getValue();
-                                    if (evtId.isBlank()) {
-                                        notice = Component.translatable("ccnr_rp.gui.admin.notice.missing_id")
-                                                .getString();
-                                        return;
-                                    }
-                                    RpChannels.sendToServer(new RpPackets.AdminEventTriggerC2S(evtId));
-                                })));
-        y += 26;
-        actionRow(x, y, w, edit);
-    }
-
-    private void buildPhaseForm() {
-        int x = listX2 + 10;
-        int w = px2 - 12 - x;
-        int y = py1 + 76;
-        JsonObject ph = selItem();
-        String id = ph == null ? "" : str(ph, "id");
-        boolean edit = !id.isBlank();
-        // ID 仅编辑模式锁定（创建模式必须可输入，否则无法新建）
-        idBox = mkBox(x, y, w, "ccnr_rp.gui.admin.field.id", id, edit);
-        y += 30;
-        fld2Box = mkBox(x, y, w, "ccnr_rp.gui.admin.field.seq_order", ph == null ? "0" : num(ph, "order", 0), false);
-        y += 30;
-        fld3Box = mkBox(
-                x,
-                y,
-                w,
-                "ccnr_rp.gui.admin.field.duration_minute",
-                ph == null ? "30" : num(ph, "durationMinutes", 30),
-                false);
-        y += 30;
-        // 编辑行为序列（整行长按钮压成短按钮）
-        buttonRow(
-                x,
-                y,
-                w,
-                20,
-                java.util.List.of(new ActButton(
-                        Component.translatable("ccnr_rp.gui.admin.field.sequence")
-                                .getString(),
-                        1,
-                        () -> openSequenceModal())));
-        y += 26;
-        actionRow(x, y, w, edit);
-    }
-
-    /** 部署人数限制编辑器：规则 = 类型（GLOBAL/FACTION/PROFESSION）+ 目标（阵营/职业 id）+ 人数上限。 */
-    private void buildLimitsForm() {
-        int x = listX2 + 10;
-        int w = px2 - 12 - x;
-        int y = py1 + 76;
-        JsonObject r = selLimit();
-        String id = r == null ? "" : str(r, "id");
-        boolean edit = !id.isBlank();
-        // 类型循环按钮 + ID（仅编辑模式锁定）
-        addRenderableWidget(RpButton.secondary(
-                x, y, (w - 4) / 2, 18, Component.translatable("ccnr_rp.gui.admin.label.type", limitTypeLabel()), b -> {
-                    limitTypeIdx = (limitTypeIdx + 1) % LIMIT_TYPES.length;
-                    rebuild();
-                }));
-        idBox = mkBox(x + (w - 4) / 2 + 4, y, (w - 4) / 2, "ccnr_rp.gui.admin.field.id", id, edit);
-        y += 30;
-        // 目标（阵营/职业 id；GLOBAL 留空 = 通用兜底）
-        String target = r == null ? "" : str(r, "target", "");
-        nameBox = mkBox(x, y, w, "ccnr_rp.gui.admin.field.limit_target", target, false);
-        y += 30;
-        // 人数上限
-        unlockLevelBox =
-                mkBox(x, y, w, "ccnr_rp.gui.admin.field.limit_value", r == null ? "" : num(r, "limit", 0), false);
-        y += 30;
-        // 说明 + 清空全部限制：两个整行长按钮压成一行短按钮并排
-        buttonRow(
-                x,
-                y,
-                w,
-                20,
-                java.util.List.of(
-                        new ActButton(
-                                Component.translatable("ccnr_rp.gui.admin.field.limit_note")
-                                        .getString(),
-                                1,
-                                () -> {}),
-                        new ActButton(
-                                Component.translatable("ccnr_rp.gui.admin.field.clear_limits")
-                                        .getString(),
-                                2,
-                                () -> confirmDelete(
-                                        Component.translatable("ccnr_rp.gui.admin.confirm.clear_limits")
-                                                .getString(),
-                                        () -> {
-                                            for (JsonObject rule : ClientCharacterState.deployLimits()) {
-                                                JsonObject del = new JsonObject();
-                                                del.addProperty("id", str(rule, "id"));
-                                                requestCrud("limit", "delete", del);
-                                            }
-                                            notice = Component.translatable("ccnr_rp.gui.admin.notice.limits_cleared")
-                                                    .getString();
-                                        }))));
-        y += 26;
-        actionRow(x, y, w, edit);
-    }
-
-    private String limitTypeLabel() {
-        return switch (LIMIT_TYPES[limitTypeIdx]) {
-            case "GLOBAL" -> Component.translatable("ccnr_rp.gui.admin.limit.type.global")
-                    .getString();
-            case "FACTION" -> Component.translatable("ccnr_rp.gui.admin.limit.type.faction")
-                    .getString();
-            default -> Component.translatable("ccnr_rp.gui.admin.limit.type.profession")
-                    .getString();
-        };
-    }
-
-    private JsonObject selLimit() {
-        for (JsonObject r : ClientCharacterState.deployLimits()) {
-            if (str(r, "id").equals(selLimitId)) {
-                return r;
-            }
-        }
-        return null;
-    }
-
     /** 从补全显示名「名字(id)」或「id」提取原始 id（填入目标框用）。 */
     private static String sugTargetId(String label) {
         int open = label.lastIndexOf('(');
@@ -782,142 +540,6 @@ public class RpAdminScreen extends Screen {
             return label.substring(open + 1, close);
         }
         return label;
-    }
-
-    /**
-     * 应用补全选中项到输入框：逗号分隔的多值框（刷新波职业/阵营 ID）追加或替换末尾词，
-     * 单值框（维度/波 ID/设置职业）整体替换。空值直接填入。
-     */
-    private static String applyIdSug(String current, String id) {
-        if (current == null || current.isBlank()) {
-            return id;
-        }
-        if (!current.contains(",")) {
-            return id; // 单值输入：整体替换
-        }
-        int lastComma = current.lastIndexOf(',');
-        String prefix = current.substring(0, lastComma + 1).trim(); // 保留逗号分隔结构
-        return prefix + id;
-    }
-
-    private void buildWaveForm() {
-        int x = listX2 + 10;
-        int w = px2 - 12 - x;
-        int y = py1 + 76;
-        JsonObject wv = selItem();
-        String id = wv == null ? "" : str(wv, "id");
-        boolean edit = !id.isBlank();
-        // ID 仅编辑模式锁定（创建模式必须可输入，否则无法新建）
-        idBox = mkBox(x, y, w, "ccnr_rp.gui.admin.field.id", id, edit);
-        y += 30;
-        int bw2 = (w - 4) / 2;
-        addRenderableWidget(RpButton.secondary(
-                x,
-                y,
-                bw2,
-                18,
-                Component.translatable("ccnr_rp.gui.admin.label.mode", waveModeLabel(Modes[modeIdx])),
-                b -> {
-                    modeIdx = (modeIdx + 1) % Modes.length;
-                    rebuild();
-                }));
-        addRenderableWidget(RpButton.secondary(
-                x + bw2 + 4,
-                y,
-                bw2,
-                18,
-                Component.translatable("ccnr_rp.gui.admin.label.deploy_point", DeployTypes[deployIdx]),
-                b -> {
-                    deployIdx = (deployIdx + 1) % DeployTypes.length;
-                    rebuild();
-                }));
-        y += 30;
-        fld2Box = mkBox(x, y, bw2, "ccnr_rp.gui.admin.field.count", wv == null ? "1" : num(wv, "count", 1), false);
-        fld3Box = mkBox(
-                x + bw2 + 4,
-                y,
-                bw2,
-                "ccnr_rp.gui.admin.field.min_level",
-                wv == null ? "0" : num(wv, "minLevel", 0),
-                false);
-        y += 30;
-        fld4Box = mkBox(
-                x,
-                y,
-                w,
-                "ccnr_rp.gui.admin.field.recruit_timeout",
-                wv == null ? "60" : num(wv, "recruitTimeoutSeconds", 60),
-                false);
-        y += 30;
-        profileBox = mkBox(x, y, w, "ccnr_rp.gui.admin.field.pos_coords", wv == null ? "" : posStr(wv), false);
-        y += 30;
-        nameBox = mkBox(
-                x, y, bw2, "ccnr_rp.gui.admin.field.dim", wv == null ? "minecraft:overworld" : str(wv, "dim"), false);
-        colorBox = mkBox(x + bw2 + 4, y, bw2, "ccnr_rp.gui.admin.field.team_ids", csv(wv, "teamIds"), false);
-        y += 30;
-        descBox = mkBox(x, y, bw2, "ccnr_rp.gui.admin.field.profession_ids", csv(wv, "professionIds"), false);
-        musicBox = mkBox(x + bw2 + 4, y, bw2, "ccnr_rp.gui.admin.field.faction_ids", csv(wv, "factionIds"), false);
-        y += 30;
-        // CMDCam 出场场景（可选）：部署入场电影播完黑屏转场播放该摄像机场景（补全提示见 renderCamSceneSuggestions）
-        camSceneBox =
-                mkBox(x, y, w, "ccnr_rp.gui.admin.field.cam_scene", wv == null ? "" : str(wv, "cmdcamScene"), false);
-        y += 30;
-        // 管理快捷操作：编辑行为序列 / 手动召唤复活波 —— 两个长按钮压成一行短按钮并排
-        buttonRow(
-                x,
-                y,
-                w,
-                20,
-                java.util.List.of(
-                        new ActButton(
-                                Component.translatable("ccnr_rp.gui.admin.field.sequence")
-                                        .getString(),
-                                1,
-                                () -> openSequenceModal()),
-                        new ActButton(
-                                Component.translatable("ccnr_rp.gui.admin.field.summon_wave")
-                                        .getString(),
-                                0,
-                                () -> {
-                                    String wvId = idBox.getValue();
-                                    if (wvId.isBlank()) {
-                                        notice = Component.translatable("ccnr_rp.gui.admin.notice.missing_id")
-                                                .getString();
-                                        return;
-                                    }
-                                    RpChannels.sendToServer(new RpPackets.AdminWaveTriggerC2S(wvId));
-                                })));
-        y += 26;
-        actionRow(x, y, w, edit);
-    }
-
-    /** 通用操作行：保存/删除/新建。 */
-    private void actionRow(int x, int y, int w, boolean edit) {
-        int bw3 = Math.max(60, w / 4);
-        String kind = crudKind();
-        java.util.function.Supplier<JsonObject> builder = this::buildPayload;
-        addRenderableWidget(
-                RpButton.primary(x, y, bw3, 20, Component.translatable("ccnr_rp.gui.admin.crud.save"), b -> {
-                    requestCrud(kind, edit ? "update" : "create", builder.get());
-                }));
-        addRenderableWidget(RpButton.danger(
-                x + bw3 + 4,
-                y,
-                bw3,
-                20,
-                Component.translatable("ccnr_rp.gui.admin.crud.delete"),
-                b -> deleteEntity(kind, tabLabel(), idBox.getValue().trim())));
-        addRenderableWidget(RpButton.secondary(
-                x + (bw3 + 4) * 2, y, bw3, 20, Component.translatable("ccnr_rp.gui.admin.crud.new"), b -> {
-                    selProfId = "";
-                    selFactionId = "";
-                    selSelId = "";
-                    editedSequence = null; // 新建：丢弃流程编辑缓存
-                    modeIdx = 0;
-                    deployIdx = 0;
-                    evState = true;
-                    rebuild();
-                }));
     }
 
     /** 一行操作按钮（等宽短按钮，并排摆列）：variant 0=主操作 / 1=次级 / 2=危险。 */
@@ -929,17 +551,19 @@ public class RpAdminScreen extends Screen {
             return;
         }
         int n = buttons.size();
-        int bw = n == 1 ? Math.min(180, Math.max(96, w / 3)) : (w - (n - 1) * 4) / n;
+        int columns = n >= 6 ? 3 : n;
+        int bw = columns == 1 ? Math.min(180, Math.max(96, w / 3)) : (w - (columns - 1) * 4) / columns;
         for (int i = 0; i < n; i++) {
             ActButton b = buttons.get(i);
-            int bx = x + i * (bw + 4);
+            int bx = x + (i % columns) * (bw + 4);
+            int by = y + (i / columns) * (h + 4);
             RpButton btn =
                     switch (b.variant()) {
-                        case 0 -> RpButton.primary(bx, y, bw, h, Component.literal(b.label()), p -> b.onPress()
+                        case 0 -> RpButton.primary(bx, by, bw, h, Component.literal(b.label()), p -> b.onPress()
                                 .run());
-                        case 2 -> RpButton.danger(bx, y, bw, h, Component.literal(b.label()), p -> b.onPress()
+                        case 2 -> RpButton.danger(bx, by, bw, h, Component.literal(b.label()), p -> b.onPress()
                                 .run());
-                        default -> RpButton.secondary(bx, y, bw, h, Component.literal(b.label()), p -> b.onPress()
+                        default -> RpButton.secondary(bx, by, bw, h, Component.literal(b.label()), p -> b.onPress()
                                 .run());
                     };
             addRenderableWidget(btn);
@@ -950,193 +574,8 @@ public class RpAdminScreen extends Screen {
         return switch (tab) {
             case TAB_PROFESSION -> "profession";
             case TAB_FACTION -> "faction";
-            case TAB_EVENT -> "event";
-            case TAB_PHASE -> "phase";
-            case TAB_WAVE -> "wave";
-            case TAB_LIMITS -> "limit";
             default -> "";
         };
-    }
-
-    private JsonObject buildPayload() {
-        return switch (tab) {
-            case TAB_PROFESSION -> {
-                JsonObject p = payload();
-                p.addProperty("id", idBox.getValue());
-                p.addProperty("name", nameBox.getValue());
-                p.addProperty("factionId", currentFactionId());
-                p.addProperty("unlockLevel", intOf(unlockLevelBox.getValue(), 0));
-                p.addProperty("music", musicBox.getValue());
-                p.addProperty("profile", profileBox.getValue());
-                p.addProperty("cmdcamScene", camSceneBox == null ? "" : camSceneBox.getValue());
-                yield p;
-            }
-            case TAB_FACTION -> {
-                JsonObject p = payload();
-                p.addProperty("id", idBox.getValue());
-                p.addProperty("name", nameBox.getValue());
-                p.addProperty("color", colorBox.getValue());
-                p.addProperty("description", descBox.getValue());
-                p.addProperty("icon", iconOptions().get(iconIdx));
-                p.addProperty("tier", tierIdx + 1);
-                yield p;
-            }
-            case TAB_EVENT -> {
-                JsonObject p = payload();
-                p.addProperty("id", idBox.getValue());
-                JsonObject src = selItem();
-                if (src != null) {
-                    p.addProperty("enabled", evState);
-                    p.addProperty(
-                            "durationSeconds",
-                            src.has("durationSeconds")
-                                    ? src.get("durationSeconds").getAsInt()
-                                    : parseInt(fld3Box));
-                    if (src.has("triggers")) {
-                        p.add("triggers", src.getAsJsonArray("triggers"));
-                    }
-                    if (src.has("tasks")) {
-                        p.add("tasks", src.getAsJsonArray("tasks"));
-                    }
-                    if (src.has("hooks")) {
-                        p.add("hooks", src.getAsJsonObject("hooks"));
-                    }
-                } else {
-                    p.addProperty("enabled", evState);
-                    p.addProperty("durationSeconds", parseInt(fld3Box));
-                }
-                addSequenceField(p, src);
-                yield p;
-            }
-            case TAB_PHASE -> {
-                JsonObject p = payload();
-                p.addProperty("id", idBox.getValue());
-                p.addProperty("order", parseInt(fld2Box));
-                p.addProperty("durationMinutes", parseInt(fld3Box));
-                JsonObject phSrc = selItem();
-                addSequenceField(p, phSrc);
-                yield p;
-            }
-            case TAB_WAVE -> {
-                JsonObject p = payload();
-                p.addProperty("id", idBox.getValue());
-                p.addProperty("mode", Modes[modeIdx]);
-                JsonObject src = selItem();
-                p.addProperty(
-                        "enabled",
-                        src == null || !src.has("enabled") || src.get("enabled").getAsBoolean());
-                p.addProperty("count", parseInt(fld2Box));
-                p.addProperty("minLevel", parseInt(fld3Box));
-                p.addProperty("recruitTimeoutSeconds", parseInt(fld4Box));
-                JsonObject deploy = new JsonObject();
-                deploy.addProperty("type", DeployTypes[deployIdx]);
-                String pos = profileBox.getValue();
-                if (pos != null && !pos.isBlank()) {
-                    String[] parts = pos.trim().split("\\s+");
-                    for (int i = 0; i < parts.length && i < 3; i++) {
-                        try {
-                            deploy.addProperty(i == 0 ? "x" : i == 1 ? "y" : "z", Integer.parseInt(parts[i]));
-                        } catch (Exception ignored) {
-                            // 忽略非法坐标
-                        }
-                    }
-                }
-                p.add("deployAt", deploy);
-                if (!nameBox.getValue().isBlank()) {
-                    p.addProperty("dim", nameBox.getValue());
-                }
-                p.add("teamIds", csvArray(colorBox.getValue()));
-                p.add("professionIds", csvArray(descBox.getValue()));
-                p.add("factionIds", csvArray(musicBox.getValue()));
-                p.addProperty("cmdcamScene", camSceneBox == null ? "" : camSceneBox.getValue());
-                addSequenceField(p, src);
-                yield p;
-            }
-            case TAB_LIMITS -> {
-                JsonObject p = payload();
-                p.addProperty("id", idBox.getValue());
-                p.addProperty("type", LIMIT_TYPES[limitTypeIdx]);
-                p.addProperty("target", nameBox == null ? "" : nameBox.getValue());
-                p.addProperty("limit", unlockLevelBox == null ? 0 : intOf(unlockLevelBox.getValue(), 0));
-                yield p;
-            }
-            default -> payload();
-        };
-    }
-
-    /**
-     * 行为序列写入 payload：流程编辑器弹窗保存过（editedSequence 非空）→ 用编辑结果；
-     * 否则透传原条目的 sequence（保留旧配置）。
-     */
-    private void addSequenceField(JsonObject p, JsonObject src) {
-        if (editedSequence != null) {
-            p.add("sequence", editedSequence.deepCopy());
-        } else if (src != null && src.has("sequence")) {
-            p.add("sequence", src.getAsJsonArray("sequence"));
-        }
-    }
-
-    private static int parseInt(EditBox box) {
-        if (box == null || box.getValue() == null) {
-            return 0;
-        }
-        try {
-            return Integer.parseInt(box.getValue().trim());
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
-    private static JsonArray csvArray(String s) {
-        JsonArray a = new JsonArray();
-        if (s == null || s.isBlank()) {
-            return a;
-        }
-        for (String part : s.split(",")) {
-            String t = part.trim();
-            if (!t.isBlank()) {
-                a.add(t);
-            }
-        }
-        return a;
-    }
-
-    private JsonObject selItem() {
-        List<JsonObject> items = listItems();
-        for (JsonObject o : items) {
-            if (str(o, "id").equals(selSelId)) {
-                return o;
-            }
-        }
-        return null;
-    }
-
-    private static String csv(JsonObject o, String key) {
-        if (o == null || !o.has(key) || !o.get(key).isJsonArray()) {
-            return "";
-        }
-        java.util.List<String> parts = new ArrayList<>();
-        for (com.google.gson.JsonElement e : o.getAsJsonArray(key)) {
-            parts.add(e.getAsString());
-        }
-        return String.join(",", parts);
-    }
-
-    private static String posStr(JsonObject o) {
-        if (o == null || !o.has("deployAt") || !o.get("deployAt").isJsonObject()) {
-            return "";
-        }
-        JsonObject d = o.getAsJsonObject("deployAt");
-        StringBuilder sb = new StringBuilder();
-        for (String k : java.util.List.of("x", "y", "z")) {
-            if (d.has(k)) {
-                if (sb.length() > 0) {
-                    sb.append(" ");
-                }
-                sb.append(d.get(k).getAsString());
-            }
-        }
-        return sb.toString();
     }
 
     private static String num(JsonObject o, String key, long def) {
@@ -1155,24 +594,6 @@ public class RpAdminScreen extends Screen {
         }
     }
 
-    /** 召唤波模式（持久化值；展示文案走 waveModeLabel）。存活可收到 / 死亡可收到 / 皆可收到。 */
-    private static final String[] Modes = {"SELF_DEPLOY", "RESURRECTION", "BOTH"};
-
-    private static final String[] DeployTypes = {"WORLD_SPAWN", "POS"};
-
-    /** 召唤波模式展示文案（存活人员可收到 / 死亡人员可收到 / 皆可收到）。 */
-    private static String waveModeLabel(String mode) {
-        return switch (mode) {
-            case "SELF_DEPLOY" -> Component.translatable("ccnr_rp.gui.admin.wave.mode.self_deploy")
-                    .getString();
-            case "RESURRECTION" -> Component.translatable("ccnr_rp.gui.admin.wave.mode.resurrection")
-                    .getString();
-            case "BOTH" -> Component.translatable("ccnr_rp.gui.admin.wave.mode.both")
-                    .getString();
-            default -> mode;
-        };
-    }
-
     // ---------- 职业表单 ----------
 
     private void buildProfessionForm() {
@@ -1183,7 +604,21 @@ public class RpAdminScreen extends Screen {
         String id = prof == null ? "" : str(prof, "id");
         boolean edit = !id.isBlank();
         // ID 仅编辑模式锁定（创建模式必须可输入，否则无法新建）
-        idBox = mkBox(x, y, w, "ccnr_rp.gui.admin.field.id", id, edit);
+        int armoryW = Math.min(136, w / 3);
+        idBox = mkBox(x, y, w - armoryW - 6, "ccnr_rp.gui.admin.field.id", id, edit);
+        RpButton armory = RpButton.primary(
+                x + w - armoryW,
+                y,
+                armoryW,
+                18,
+                Component.translatable("ccnr_rp.gui.admin.field.armory"),
+                b -> openArmory());
+        armory.active = edit;
+        if (!edit) {
+            armory.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+                    Component.translatable("ccnr_rp.gui.admin.notice.select_profession_first")));
+        }
+        addRenderableWidget(armory);
         y += 30;
         nameBox = mkBox(x, y, w, "ccnr_rp.gui.admin.field.name", prof == null ? "" : str(prof, "name"), false);
         y += 30;
@@ -1207,11 +642,11 @@ public class RpAdminScreen extends Screen {
         y += 30;
         profileBox = mkBox(x, y, w, "ccnr_rp.gui.admin.field.profile", prof == null ? "" : str(prof, "profile"), false);
         y += 30;
-        // CMDCam 出场场景（可选）：部署入场电影播完黑屏转场播放该摄像机场景（补全提示见 renderCamSceneSuggestions）
+        // CMDCam 出场场景（可选）：部署时播放该摄像机场景（补全提示见 renderCamSceneSuggestions）
         camSceneBox = mkBox(
                 x, y, w, "ccnr_rp.gui.admin.field.cam_scene", prof == null ? "" : str(prof, "cmdcamScene"), false);
         y += 30;
-        // 管理快捷操作（职业级）：无线电 / 刷给自己 / 全量保存装备 / 职业复活点 —— 4 个长按钮压成一行短按钮并排
+        // 武器库与职业编号并排，其余四项操作共用一行。
         buttonRow(
                 x,
                 y,
@@ -1237,21 +672,6 @@ public class RpAdminScreen extends Screen {
                                     RpChannels.sendToServer(new RpPackets.AdminSelfProfessionC2S(selProfId));
                                 }),
                         new ActButton(
-                                Component.translatable("ccnr_rp.gui.admin.field.save_loadout_btn")
-                                        .getString(),
-                                1,
-                                () -> {
-                                    if (selProfId.isBlank()) {
-                                        notice = Component.translatable(
-                                                        "ccnr_rp.gui.admin.notice.select_profession_first")
-                                                .getString();
-                                        return;
-                                    }
-                                    // 二次确认：覆盖职业装备前先征询（弹窗行为同影响确认，docs/01 §10）
-                                    saveLoadoutTarget = selProfId;
-                                    saveLoadoutOpen = true;
-                                }),
-                        new ActButton(
                                 Component.translatable("ccnr_rp.gui.admin.field.profession_spawn")
                                         .getString(),
                                 1,
@@ -1262,8 +682,8 @@ public class RpAdminScreen extends Screen {
                                         .getString(),
                                 1,
                                 () -> openProfessionAttributeModal())));
-        y += 26;
-        int bw3 = Math.max(60, w / 4);
+        y += 28;
+        int bw3 = (w - 8) / 3;
         addRenderableWidget(RpButton.primary(
                 x, y, bw3, 20, Component.translatable("ccnr_rp.gui.admin.crud.save"), b -> saveProfession(edit)));
         addRenderableWidget(RpButton.danger(
@@ -1360,25 +780,9 @@ public class RpAdminScreen extends Screen {
         y += 30;
         buildMusicUploadRow(x, y, w);
         y += 30;
-        // CMDCam 出场场景（可选）：部署入场电影播完黑屏转场播放该摄像机场景
+        // CMDCam 出场场景（可选）：部署时播放该摄像机场景
         camSceneBox =
                 mkBox(x, y, w, "ccnr_rp.gui.admin.field.cam_scene", fac == null ? "" : str(fac, "cmdcamScene"), false);
-        y += 30;
-        // 入场电影 per-faction 开关：全屏黑（cinematicBlackScreen）。
-        // 版式恒为左下方简洁版式（2.25.3 起唯一版式），故不再有「简洁电影」切换按钮，该行只占一个整行开关。
-        addRenderableWidget(RpButton.secondary(
-                x,
-                y,
-                w,
-                18,
-                Component.literal(Component.translatable("ccnr_rp.gui.admin.faction.cinematic_black")
-                                .getString()
-                        + ": "
-                        + onOff(facCinBlack)),
-                b -> {
-                    facCinBlack = !facCinBlack;
-                    rebuild();
-                }));
         y += 30;
         // 管理快捷操作（阵营级）：无线电管理 / 管理部署点 / 属性档案 —— 长按钮压成一行短按钮并排
         buttonRow(
@@ -1418,7 +822,6 @@ public class RpAdminScreen extends Screen {
                     selFactionId = "";
                     iconIdx = 0;
                     tierIdx = 1;
-                    facCinBlack = true;
                     rebuild();
                 }));
         // 关系管理与关系测定图已并入独立页签（TAB_RELATION），不再放在阵营表单内
@@ -1542,7 +945,7 @@ public class RpAdminScreen extends Screen {
                 x1 + 14,
                 y1 + 10,
                 RpTheme.CYAN,
-                true);
+                false);
         g.fill(x1 + 8, y1 + 26, x1 + w - 8, y1 + 27, RpTheme.CYAN_DIM);
 
         int cx = x1 + 14;
@@ -1614,7 +1017,12 @@ public class RpAdminScreen extends Screen {
         int rx = cx;
         int rw2 = cw - rx;
         g.drawString(
-                font, Component.translatable("ccnr_rp.gui.admin.spawn.hint").getString(), rx, ry, RpTheme.TEXT_DIM);
+                font,
+                Component.translatable("ccnr_rp.gui.admin.spawn.hint").getString(),
+                rx,
+                ry,
+                RpTheme.TEXT_SECONDARY,
+                false);
         ry += 16;
 
         spRemoveBounds.clear();
@@ -1626,7 +1034,8 @@ public class RpAdminScreen extends Screen {
                     String.format("(%d, %d, %d)  %s", (int) p[0], (int) p[1], (int) p[2], spawnDims.get(i)),
                     rx,
                     ry + 3,
-                    RpTheme.TEXT_PRIMARY);
+                    RpTheme.TEXT_PRIMARY,
+                    false);
             int rbX = x1 + w - 14 - 48;
             // 每行「传送」按钮：直接传送到该坐标（就地检查出生点/复活点）
             int tpX = rbX - 48 - 4;
@@ -1658,7 +1067,8 @@ public class RpAdminScreen extends Screen {
                     Component.translatable("ccnr_rp.gui.admin.spawn.empty").getString(),
                     rx,
                     ry + 3,
-                    RpTheme.TEXT_DIM);
+                    RpTheme.TEXT_SECONDARY,
+                    false);
         }
     }
 
@@ -1738,7 +1148,7 @@ public class RpAdminScreen extends Screen {
                 iconX1 + 14,
                 iconY1 + 10,
                 RpTheme.CYAN,
-                true);
+                false);
         g.fill(iconX1 + 8, iconY1 + 26, iconX2 - 8, iconY1 + 27, RpTheme.CYAN_DIM);
         rebuildIconModalBounds();
         java.util.List<String> opts = iconOptions();
@@ -1747,7 +1157,7 @@ public class RpAdminScreen extends Screen {
         int rowH = cell + 8;
         int visibleRows = Math.max(1, (iconGridY2 - iconGridY1) / rowH);
         // 网格裁剪到可视区，滚动时只画可见行
-        g.enableScissor(iconX1 + 12, iconGridY1, iconX2 - 20, iconGridY2);
+        RpTheme.scissor(g, iconX1 + 12, iconGridY1, iconX2 - 20, iconGridY2);
         for (int[] c : iconCellBounds) {
             int idx = c[4];
             boolean sel = idx == iconIdx;
@@ -1989,10 +1399,9 @@ public class RpAdminScreen extends Screen {
     /** 属性行输入框（弹窗内手动 render/命中；不注册 fieldLabels，关闭时由 closeAttributeModal 统一清理）。 */
     private EditBox attrBox(String hintKey, String value, int maxLen) {
         String hint = Component.translatable(hintKey).getString();
-        EditBox box = new EditBox(font, 0, 0, 10, 18, Component.literal(hint));
+        EditBox box = new RpEditBox(font, 0, 0, 10, 18, Component.literal(hint));
         box.setMaxLength(maxLen);
         box.setValue(value == null ? "" : value);
-        box.setTextColor(RpTheme.CYAN);
         // 占位提示必须用 setHint：原版只在 value.isEmpty() && !isFocused() 时画它。
         // 早前用的 setSuggestion 是"补全串"API——它被追加在已输入文本后面，
         // 于是聚焦后会出现「adadadad属性 id」这种糊在一起的现象（docs/14 §5.9）。
@@ -2201,7 +1610,7 @@ public class RpAdminScreen extends Screen {
                 atX1 + 14,
                 atY1 + 10,
                 RpTheme.CYAN,
-                true);
+                false);
         g.fill(atX1 + 8, atY1 + 26, atX2 - 8, atY1 + 27, RpTheme.CYAN_DIM);
 
         int cx = atX1 + 14;
@@ -2257,7 +1666,8 @@ public class RpAdminScreen extends Screen {
                 Component.literal(attrRows.size() + " / " + ATTR_MAX_ROWS),
                 atCancelX2 + 8,
                 cy + 5,
-                RpTheme.TEXT_DIM);
+                RpTheme.TEXT_SECONDARY,
+                false);
         cy += 26;
 
         // 提示行是一整句长文案：按像素断行（最多两行），仍放不下才在末行裁出省略号。
@@ -2271,7 +1681,7 @@ public class RpAdminScreen extends Screen {
             if (i == hintShown - 1 && hintLines.size() > hintShown) {
                 line = RpTheme.clip(font, line + "…", hintW); // 还有后续行：末行裁出省略号
             }
-            g.drawString(font, line, cx, cy, RpTheme.TEXT_DIM);
+            g.drawString(font, line, cx, cy, RpTheme.TEXT_SECONDARY, false);
             cy += 10;
         }
         cy += 6;
@@ -2291,19 +1701,26 @@ public class RpAdminScreen extends Screen {
         int delX = cx + rowW - delW;
         // 列头：对齐各列，避免管理员分不清每个输入框的用途
         g.drawString(
-                font, Component.translatable("ccnr_rp.gui.admin.attribute.id").getString(), cx, cy, RpTheme.TEXT_DIM);
+                font,
+                Component.translatable("ccnr_rp.gui.admin.attribute.id").getString(),
+                cx,
+                cy,
+                RpTheme.TEXT_SECONDARY,
+                false);
         g.drawString(
                 font,
                 Component.translatable("ccnr_rp.gui.admin.attribute.amount").getString(),
                 amtX,
                 cy,
-                RpTheme.TEXT_DIM);
+                RpTheme.TEXT_SECONDARY,
+                false);
         g.drawString(
                 font,
                 Component.translatable("ccnr_rp.gui.admin.attribute.operation").getString(),
                 opX,
                 cy,
-                RpTheme.TEXT_DIM);
+                RpTheme.TEXT_SECONDARY,
+                false);
         atDelBounds.clear();
         atOpBounds.clear();
         atRowX1 = cx;
@@ -2312,7 +1729,7 @@ public class RpAdminScreen extends Screen {
         java.util.Set<String> overridden = overriddenFactionAttrIds();
         String overrideTag =
                 Component.translatable("ccnr_rp.gui.admin.attribute.override").getString();
-        g.enableScissor(cx, atListY1, cw, atListY2);
+        RpTheme.scissor(g, cx, atListY1, cw, atListY2);
         for (int i = attrScroll; i < attrRows.size() && i < attrScroll + maxVis; i++) {
             int ry = atListY1 + (i - attrScroll) * ATTR_ROW_H;
             String[] row = attrRows.get(i);
@@ -2362,7 +1779,8 @@ public class RpAdminScreen extends Screen {
                     Component.translatable("ccnr_rp.gui.admin.attribute.empty").getString(),
                     cx,
                     atListY1 + 4,
-                    RpTheme.TEXT_DIM);
+                    RpTheme.TEXT_SECONDARY,
+                    false);
         }
         RpScrollbar.draw(g, cw - 5, atListY1, atListY2, attrRows.size(), maxVis, attrScroll);
     }
@@ -2554,7 +1972,7 @@ public class RpAdminScreen extends Screen {
                 x1 + 14,
                 y1 + 10,
                 RpTheme.CYAN,
-                true);
+                false);
         g.fill(x1 + 8, y1 + 26, x1 + w - 8, y1 + 27, RpTheme.CYAN_DIM);
 
         int cx = x1 + 14;
@@ -2565,7 +1983,12 @@ public class RpAdminScreen extends Screen {
         int borderHover = RpTheme.PANEL_BORDER_BRIGHT;
         // 说话人（阵营色渲染前缀）：首次创建、后续复用（不重建，保证可输入且不丢焦点）
         g.drawString(
-                font, Component.translatable("ccnr_rp.gui.admin.label.speaker").getString(), cx, cy, RpTheme.TEXT_DIM);
+                font,
+                Component.translatable("ccnr_rp.gui.admin.label.speaker").getString(),
+                cx,
+                cy,
+                RpTheme.TEXT_SECONDARY,
+                false);
         if (radioSpeakerBox == null) {
             radioSpeakerBox = mkBox(cx + 120, cy, cw - cx - 120, "", radioSpeaker, false);
         } else {
@@ -2643,7 +2066,12 @@ public class RpAdminScreen extends Screen {
         cy += 26;
 
         g.drawString(
-                font, Component.translatable("ccnr_rp.gui.admin.radio.hint").getString(), cx, cy, RpTheme.TEXT_DIM);
+                font,
+                Component.translatable("ccnr_rp.gui.admin.radio.hint").getString(),
+                cx,
+                cy,
+                RpTheme.TEXT_SECONDARY,
+                false);
         cy += 16;
 
         // 句子列表（滚动，行高 RADIO_ROW_H）：拖拽手柄 + 文本输入 + 停留秒数输入 + 删除 —— 行内编辑
@@ -2703,7 +2131,8 @@ public class RpAdminScreen extends Screen {
                     "≡",
                     hx + 4,
                     hy + 2,
-                    inRect(mouseX, mouseY, hx, hy, hx2, hy2) ? RpTheme.CYAN : RpTheme.TEXT_SECONDARY);
+                    inRect(mouseX, mouseY, hx, hy, hx2, hy2) ? RpTheme.CYAN : RpTheme.TEXT_SECONDARY,
+                    false);
             // 行内文本 + 停留秒数输入框（稳定复用）
             Object[] e = i < radioTextEdits.size() ? radioTextEdits.get(i) : null;
             EditBox tb;
@@ -2743,7 +2172,8 @@ public class RpAdminScreen extends Screen {
                     Component.translatable("ccnr_rp.gui.admin.radio.empty").getString(),
                     cx,
                     listTop + 4,
-                    RpTheme.TEXT_DIM);
+                    RpTheme.TEXT_SECONDARY,
+                    false);
         }
         RpScrollbar.draw(g, cw - 8, listTop, listBottom, radioLines.size(), maxVis, off);
     }
@@ -2837,7 +2267,7 @@ public class RpAdminScreen extends Screen {
         radioEditCount = 0;
     }
 
-    /** 关闭无线电编辑弹窗并清理其专属输入框 widget（等价于行为序列弹窗的 closeSequenceModal）。 */
+    /** 关闭无线电编辑弹窗并清理其专属输入框 widget。 */
     private void closeRadioModal() {
         radioDragIdx = -1;
         if (radioSpeakerBox != null) {
@@ -2853,598 +2283,6 @@ public class RpAdminScreen extends Screen {
         radioEditCount = 0;
         setFocused(null);
         radioModalOpen = false;
-    }
-
-    // ---------- 行为序列编辑器（流程编辑器，仿出生点弹窗） ----------
-
-    private static final String[] SEQ_TYPES = {"WAIT", "WAVE", "COMMAND", "FORCE_PICK"};
-    /** 「触发事件」锚点步骤类型：序列中的只读锚点，不可删除/不可改类型/不可编辑参数，但可上移下移调整位置。 */
-    private static final String TRIGGER_TYPE = "TRIGGER";
-
-    /** 生成「触发事件」锚点步骤（只读）：source=kind:id，label=显示名。 */
-    private JsonObject makeTriggerAnchor() {
-        JsonObject it = selItem();
-        String id = it == null ? idBox.getValue() : str(it, "id");
-        JsonObject a = new JsonObject();
-        a.addProperty("type", TRIGGER_TYPE);
-        a.addProperty("source", crudKind() + ":" + id);
-        a.addProperty("label", kindLabel(crudKind()) + " " + id);
-        return a;
-    }
-
-    private boolean isTriggerStep(int idx) {
-        return idx >= 0
-                && idx < seqSteps.size()
-                && TRIGGER_TYPE.equals(str(seqSteps.get(idx), "type", "").toUpperCase(java.util.Locale.ROOT));
-    }
-
-    /** 第一个可编辑（非锚点）步骤下标；无则 -1。 */
-    private int firstEditableStep() {
-        for (int i = 0; i < seqSteps.size(); i++) {
-            if (!isTriggerStep(i)) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
-    /** 打开流程编辑器弹窗：载入当前选中条目（事件/阶段/刷新波）的 sequence 数组到工作副本。 */
-    private void openSequenceModal() {
-        JsonObject it = selItem();
-        if (it == null || str(it, "id").isBlank()) {
-            notice = Component.translatable("ccnr_rp.gui.admin.notice.select_item_first")
-                    .getString();
-            return;
-        }
-        seqModalTitle = kindLabel(crudKind()) + " " + str(it, "id");
-        seqSteps.clear();
-        if (it.has("sequence") && it.get("sequence").isJsonArray()) {
-            for (JsonElement e : it.getAsJsonArray("sequence")) {
-                if (e.isJsonObject()) {
-                    seqSteps.add(e.getAsJsonObject().deepCopy());
-                }
-            }
-        }
-        // 「触发事件」锚点：序列中必须保留一个（不可删/不可改类型/不可编辑参数，可上移下移）。
-        // 旧数据缺失时补插为首项；已有则保留原位置，仅刷新 source/label 与当前上下文对齐
-        boolean hasTrigger = false;
-        for (int i = 0; i < seqSteps.size(); i++) {
-            if (isTriggerStep(i)) {
-                seqSteps.set(i, makeTriggerAnchor());
-                hasTrigger = true;
-                break;
-            }
-        }
-        if (!hasTrigger) {
-            seqSteps.add(0, makeTriggerAnchor());
-        }
-        // 默认选中第一个可编辑步骤（锚点只读）
-        stepSel = firstEditableStep();
-        seqScroll = 0;
-        seqModalOpen = true;
-        notice = "";
-        rebuildSeqBoxes();
-    }
-
-    private static String kindLabel(String kind) {
-        return switch (kind) {
-            case "event" -> Component.translatable("ccnr_rp.gui.admin.kind.event")
-                    .getString();
-            case "phase" -> Component.translatable("ccnr_rp.gui.admin.kind.phase")
-                    .getString();
-            case "wave" -> Component.translatable("ccnr_rp.gui.admin.kind.wave").getString();
-            default -> kind;
-        };
-    }
-
-    private static JsonObject defaultStep(String type) {
-        JsonObject o = new JsonObject();
-        o.addProperty("type", type);
-        switch (type) {
-            case "WAIT" -> o.addProperty("seconds", 10);
-            case "WAVE" -> o.addProperty("wave", "");
-            case "COMMAND" -> o.addProperty("command", "");
-            case "FORCE_PICK" -> {
-                o.addProperty("count", 1);
-                o.addProperty("professions", "");
-                o.addProperty("faction", "");
-            }
-            default -> {}
-        }
-        return o;
-    }
-
-    /** 步骤摘要（列表行显示）。 */
-    private static String stepSummary(JsonObject s) {
-        String type = str(s, "type", "WAIT").toUpperCase(java.util.Locale.ROOT);
-        return switch (type) {
-            case "TRIGGER" -> Component.translatable("ccnr_rp.gui.admin.step.trigger", str(s, "label"))
-                    .getString();
-            case "WAIT" -> Component.translatable("ccnr_rp.gui.admin.step.wait", num(s, "seconds", 10))
-                    .getString();
-            case "WAVE" -> Component.translatable("ccnr_rp.gui.admin.step.wave", str(s, "wave"))
-                    .getString();
-            case "COMMAND" -> Component.translatable("ccnr_rp.gui.admin.step.command", str(s, "command"))
-                    .getString();
-            case "FORCE_PICK" -> Component.translatable(
-                            "ccnr_rp.gui.admin.step.force_pick",
-                            num(s, "count", 1),
-                            str(s, "professions"),
-                            str(s, "faction"))
-                    .getString();
-            default -> type;
-        };
-    }
-
-    private void cycleStepType() {
-        if (isTriggerStep(stepSel)) {
-            return; // 锚点不可改类型
-        }
-        if (stepSel < 0 || stepSel >= seqSteps.size()) {
-            return;
-        }
-        String cur = str(seqSteps.get(stepSel), "type", "WAIT").toUpperCase(java.util.Locale.ROOT);
-        int idx = 0;
-        for (int i = 0; i < SEQ_TYPES.length; i++) {
-            if (SEQ_TYPES[i].equals(cur)) {
-                idx = i;
-            }
-        }
-        seqSteps.set(stepSel, defaultStep(SEQ_TYPES[(idx + 1) % SEQ_TYPES.length]));
-        rebuildSeqBoxes();
-    }
-
-    private void addSeqStep() {
-        seqSteps.add(defaultStep("WAIT"));
-        stepSel = seqSteps.size() - 1;
-        seqScroll = Math.max(0, seqSteps.size() - seqMaxVisible());
-        rebuildSeqBoxes();
-    }
-
-    /** 弹窗几何（渲染与输入框重建共用，随窗口大小变化重算）。 */
-    private void layoutSeqModal() {
-        int w = Math.min(560, width - 40);
-        int h = Math.min(420, height - 40);
-        sqX1 = (width - w) / 2;
-        sqY1 = (height - h) / 2;
-        sqX2 = sqX1 + w;
-        sqY2 = sqY1 + h;
-        sqListY1 = sqY1 + 84;
-        sqListY2 = sqY2 - 128;
-        sqFieldX1 = sqX1 + 14;
-        sqFieldY1 = sqY2 - 112;
-        sqFieldX2 = sqX2 - 14;
-        sqFieldY2 = sqY2 - 14;
-    }
-
-    /** 步骤列表可见行数。 */
-    private int seqMaxVisible() {
-        int rowH = 22;
-        int h = sqListY2 - sqListY1;
-        return Math.max(1, (h + 2) / rowH);
-    }
-
-    /** 重建选中步骤的参数字段输入框（打开/点选/切类型/添加时调用；锚点只读无输入框）。 */
-    private void rebuildSeqBoxes() {
-        layoutSeqModal(); // 先算弹窗几何（输入框按弹窗内坐标定位）
-        for (EditBox b : seqBoxes.values()) {
-            removeWidget(b);
-        }
-        seqBoxes.clear();
-        // stepSel 可为 -1（序列只有触发锚点、无可编辑步骤时 firstEditableStep 返回 -1）：
-        // 此时不生成任何参数输入框，等待用户点「+ 添加步骤」后再重建
-        if (!seqModalOpen || stepSel < 0 || stepSel >= seqSteps.size() || isTriggerStep(stepSel)) {
-            return;
-        }
-        JsonObject s = seqSteps.get(stepSel);
-        String type = str(s, "type", "WAIT").toUpperCase(java.util.Locale.ROOT);
-        int x = sqFieldX1;
-        int w = sqFieldX2 - sqFieldX1;
-        int bw2 = (w - 4) / 2;
-        // 字段描述用输入框灰色占位提示（值空时显示，输入即消失），避免描述文本画在框内造成重叠
-        switch (type) {
-            case "WAIT" -> seqBoxes.put(
-                    "seconds",
-                    seqBox(
-                            x,
-                            sqFieldY1,
-                            w,
-                            "ccnr_rp.gui.admin.field.wait_seconds",
-                            String.valueOf(num(s, "seconds", 10))));
-            case "WAVE" -> seqBoxes.put(
-                    "wave", seqBox(x, sqFieldY1, w, "ccnr_rp.gui.admin.field.wave_id", str(s, "wave")));
-            case "COMMAND" -> seqBoxes.put(
-                    "command", seqBox(x, sqFieldY1, w, "ccnr_rp.gui.admin.field.command_text", str(s, "command")));
-            case "FORCE_PICK" -> {
-                seqBoxes.put(
-                        "count",
-                        seqBox(x, sqFieldY1, bw2, "ccnr_rp.gui.admin.field.count", String.valueOf(num(s, "count", 1))));
-                seqBoxes.put(
-                        "professions",
-                        seqBox(
-                                x + bw2 + 4,
-                                sqFieldY1,
-                                bw2,
-                                "ccnr_rp.gui.admin.field.profession_ids",
-                                str(s, "professions")));
-                seqBoxes.put(
-                        "faction",
-                        seqBox(x, sqFieldY1 + 24, w, "ccnr_rp.gui.admin.field.faction_id", str(s, "faction")));
-            }
-            default -> {}
-        }
-    }
-
-    /** 流程编辑器参数字段：带灰色占位提示；不注册 fieldLabels（弹窗关闭后由 closeSequenceModal 统一清理）。 */
-    private EditBox seqBox(int x, int y, int w, String hint, String value) {
-        EditBox box = new EditBox(font, x, y, w, 18, Component.literal(hint));
-        box.setMaxLength(512);
-        box.setValue(value == null ? "" : value);
-        box.setTextColor(RpTheme.CYAN);
-        // 同 attrBox：占位提示走 setHint（值空且未聚焦才画），不要用 setSuggestion（补全串，会拼在输入内容后面）
-        box.setHint(Component.literal(hint));
-        box.setEditable(true);
-        addRenderableWidget(box);
-        return box;
-    }
-
-    /** 关闭流程编辑器：移除参数字段输入框并释放屏幕焦点（防关闭后残留 GUI / 焦点指向已移除控件）。 */
-    private void closeSequenceModal() {
-        for (EditBox b : seqBoxes.values()) {
-            removeWidget(b);
-        }
-        seqBoxes.clear();
-        setFocused(null);
-        seqModalOpen = false;
-    }
-
-    /** 把选中步骤的输入框值写回工作副本（保存/切行/切类型前调用）。 */
-    private void collectSeqFields() {
-        if (stepSel < 0 || stepSel >= seqSteps.size()) {
-            return;
-        }
-        JsonObject s = seqSteps.get(stepSel);
-        for (java.util.Map.Entry<String, EditBox> e : seqBoxes.entrySet()) {
-            String v = e.getValue().getValue().trim();
-            if ("count".equals(e.getKey()) || "seconds".equals(e.getKey())) {
-                try {
-                    s.addProperty(e.getKey(), Integer.parseInt(v));
-                } catch (Exception ignored) {
-                    // 非法数字保留原值
-                }
-            } else {
-                s.addProperty(e.getKey(), v);
-            }
-        }
-    }
-
-    /** 保存流程：收集字段 → 写 editedSequence → 复用主表单 CRUD 保存（payload 带上 sequence）→ 关闭。 */
-    private void saveSequenceModal() {
-        collectSeqFields();
-        // 锚点（触发事件）原位对齐当前上下文：source/label 由容器 id 生成，位置保留用户调整结果；缺失补插为首项
-        JsonObject anchor = makeTriggerAnchor();
-        boolean refreshed = false;
-        for (int i = 0; i < seqSteps.size(); i++) {
-            if (isTriggerStep(i)) {
-                seqSteps.get(i).addProperty("source", anchor.get("source").getAsString());
-                seqSteps.get(i).addProperty("label", anchor.get("label").getAsString());
-                refreshed = true;
-                break;
-            }
-        }
-        if (!refreshed) {
-            seqSteps.add(0, anchor);
-        }
-        JsonArray arr = new JsonArray();
-        for (JsonObject s : seqSteps) {
-            arr.add(s.deepCopy());
-        }
-        editedSequence = arr;
-        closeSequenceModal();
-        String kind = crudKind();
-        boolean edit = !idBox.getValue().isBlank();
-        requestCrud(kind, edit ? "update" : "create", buildPayload());
-        rebuild();
-    }
-
-    /** 渲染流程编辑器弹窗（每帧；按钮手动绘制，命中在 sequenceModalClick）。 */
-    private void renderSequenceModal(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        RpTheme.modalScrim(g, width, height);
-        layoutSeqModal();
-        RpTheme.terminalPanel(g, sqX1, sqY1, sqX2, sqY2, RpTheme.RADIUS_LARGE);
-        g.drawString(
-                font,
-                Component.translatable("ccnr_rp.gui.admin.label.sequence_title", seqModalTitle)
-                        .getString(),
-                sqX1 + 14,
-                sqY1 + 10,
-                RpTheme.CYAN,
-                true);
-        g.fill(sqX1 + 8, sqY1 + 26, sqX2 - 8, sqY1 + 27, RpTheme.CYAN_DIM);
-
-        int cx = sqX1 + 14;
-        int cw = sqX2 - 14;
-        int cy = sqY1 + 38;
-        int bw = Math.max(76, (cw - cx - 12) / 4);
-        int border = RpTheme.PANEL_BORDER;
-        int borderHover = RpTheme.PANEL_BORDER_BRIGHT;
-        String typeCur = stepSel >= 0 && stepSel < seqSteps.size()
-                ? str(seqSteps.get(stepSel), "type", "WAIT").toUpperCase(java.util.Locale.ROOT)
-                : "—";
-        // 类型切换
-        sqRuleX1 = cx;
-        sqRuleY1 = cy;
-        sqRuleX2 = cx + bw;
-        sqRuleY2 = cy + 18;
-        RpButton.draw(
-                g,
-                sqRuleX1,
-                sqRuleY1,
-                sqRuleX2,
-                sqRuleY2,
-                Component.translatable("ccnr_rp.gui.admin.label.type", typeCur).getString(),
-                inRect(mouseX, mouseY, sqRuleX1, sqRuleY1, sqRuleX2, sqRuleY2) ? borderHover : border,
-                stepSel >= 1); // 锚点不可改类型
-        // 添加步骤
-        sqAddX1 = sqRuleX2 + 4;
-        sqAddY1 = cy;
-        sqAddX2 = sqAddX1 + bw;
-        sqAddY2 = cy + 18;
-        RpButton.draw(
-                g,
-                sqAddX1,
-                sqAddY1,
-                sqAddX2,
-                sqAddY2,
-                Component.translatable("ccnr_rp.gui.admin.field.add_step").getString(),
-                inRect(mouseX, mouseY, sqAddX1, sqAddY1, sqAddX2, sqAddY2) ? borderHover : border,
-                false);
-        // 保存
-        sqSaveX1 = sqAddX2 + 4;
-        sqSaveY1 = cy;
-        sqSaveX2 = sqSaveX1 + bw;
-        sqSaveY2 = cy + 18;
-        RpButton.draw(
-                g,
-                sqSaveX1,
-                sqSaveY1,
-                sqSaveX2,
-                sqSaveY2,
-                Component.translatable("ccnr_rp.gui.admin.crud.save").getString(),
-                inRect(mouseX, mouseY, sqSaveX1, sqSaveY1, sqSaveX2, sqSaveY2) ? borderHover : border,
-                true);
-        // 关闭
-        sqCancelX1 = sqSaveX2 + 4;
-        sqCancelY1 = cy;
-        sqCancelX2 = sqCancelX1 + bw;
-        sqCancelY2 = cy + 18;
-        RpButton.draw(
-                g,
-                sqCancelX1,
-                sqCancelY1,
-                sqCancelX2,
-                sqCancelY2,
-                Component.translatable("ccnr_rp.gui.admin.field.close").getString(),
-                inRect(mouseX, mouseY, sqCancelX1, sqCancelY1, sqCancelX2, sqCancelY2) ? borderHover : border,
-                false);
-        g.drawString(
-                font, Component.translatable("ccnr_rp.gui.admin.seq.hint").getString(), cx, cy + 24, RpTheme.TEXT_DIM);
-
-        // 步骤列表（滚动，行高 22）：点选 / 上移 / 下移 / 删除；
-        // 「触发事件」锚点行为只读行（锁定样式，无删除按钮，但可上移下移调整位置）
-        sqStepBounds.clear();
-        sqUpBounds.clear();
-        sqDownBounds.clear();
-        sqDelBounds.clear();
-        int ry = sqListY1;
-        int maxVis = seqMaxVisible();
-        int off = Math.min(seqScroll, Math.max(0, seqSteps.size() - maxVis));
-        for (int i = 0; i < maxVis; i++) {
-            int idx = off + i;
-            if (idx >= seqSteps.size()) {
-                break;
-            }
-            JsonObject s = seqSteps.get(idx);
-            boolean sel = idx == stepSel;
-            boolean anchor = isTriggerStep(idx);
-            int rX1 = cx;
-            int rX2 = cw - 158; // 右侧留按钮区（锚点少一个「删」，按钮区仍对齐）
-            if (sel) {
-                RpTheme.selectedBar(g, rX1, ry, rX2, ry + 20, 6f);
-            } else if (anchor) {
-                RpRoundRect.outlined(
-                        g,
-                        rX1,
-                        ry,
-                        rX2,
-                        ry + 20,
-                        6f,
-                        inRect(mouseX, mouseY, rX1, ry, rX2, ry + 20) ? RpTheme.CYAN_DIM : border,
-                        RpTheme.alphaBlend(RpTheme.CYAN, 0x18));
-            } else {
-                RpRoundRect.outlined(
-                        g,
-                        rX1,
-                        ry,
-                        rX2,
-                        ry + 20,
-                        6f,
-                        inRect(mouseX, mouseY, rX1, ry, rX2, ry + 20) ? borderHover : border,
-                        i % 2 == 0 ? RpTheme.PANEL_BG : RpTheme.PANEL_BG_EVEN);
-            }
-            String label = anchor
-                    ? stepSummary(s)
-                            + Component.translatable("ccnr_rp.gui.admin.seq.readonly", str(s, "source"))
-                                    .getString()
-                    : "[" + idx + "] " + stepSummary(s);
-            g.drawString(
-                    font,
-                    label,
-                    rX1 + 6,
-                    ry + 5,
-                    sel ? RpTheme.ACCENT_TEXT : (anchor ? RpTheme.CYAN : RpTheme.TEXT_PRIMARY));
-            // 5 元素：x1,y1,x2,y2,absIdx（绝对下标，供点击映射；锚点含 ↑↓ 不含 删）
-            sqStepBounds.add(new int[] {rX1, ry, rX2, ry + 20, idx});
-            int bx = rX2 + 4;
-            int bw3 = Math.max(30, (cw - bx - 4) / 3);
-            sqUpBounds.add(new int[] {bx, ry, bx + bw3, ry + 20, idx});
-            RpButton.draw(
-                    g,
-                    bx,
-                    ry,
-                    bx + bw3,
-                    ry + 20,
-                    "↑",
-                    inRect(mouseX, mouseY, bx, ry, bx + bw3, ry + 20) ? borderHover : border,
-                    false);
-            sqDownBounds.add(new int[] {bx + bw3 + 2, ry, bx + bw3 * 2 + 2, ry + 20, idx});
-            RpButton.draw(
-                    g,
-                    bx + bw3 + 2,
-                    ry,
-                    bx + bw3 * 2 + 2,
-                    ry + 20,
-                    "↓",
-                    inRect(mouseX, mouseY, bx + bw3 + 2, ry, bx + bw3 * 2 + 2, ry + 20) ? borderHover : border,
-                    false);
-            if (!anchor) {
-                sqDelBounds.add(new int[] {bx + bw3 * 2 + 4, ry, bx + bw3 * 3 + 4, ry + 20, idx});
-                RpButton.draw(
-                        g,
-                        bx + bw3 * 2 + 4,
-                        ry,
-                        bx + bw3 * 3 + 4,
-                        ry + 20,
-                        Component.translatable("ccnr_rp.gui.admin.field.del").getString(),
-                        inRect(mouseX, mouseY, bx + bw3 * 2 + 4, ry, bx + bw3 * 3 + 4, ry + 20) ? borderHover : border,
-                        false);
-            }
-            ry += 22;
-        }
-        if (seqSteps.isEmpty()) {
-            g.drawString(
-                    font,
-                    Component.translatable("ccnr_rp.gui.admin.seq.empty").getString(),
-                    cx,
-                    sqListY1 + 4,
-                    RpTheme.TEXT_DIM);
-        }
-        RpScrollbar.draw(g, cw - 8, sqListY1, sqListY2, seqSteps.size(), maxVis, off);
-
-        // 选中项参数区：锚点只读展示；可编辑步骤按类型生成输入框
-        if (isTriggerStep(stepSel)) {
-            JsonObject anchor = seqSteps.get(stepSel);
-            g.drawString(
-                    font,
-                    Component.translatable("ccnr_rp.gui.admin.seq.anchor").getString(),
-                    sqFieldX1,
-                    sqFieldY1 - 12,
-                    RpTheme.TEXT_DIM);
-            g.drawString(
-                    font,
-                    str(anchor, "label") + "（source=" + str(anchor, "source") + "）",
-                    sqFieldX1,
-                    sqFieldY1 + 4,
-                    RpTheme.TEXT_SECONDARY);
-            g.drawString(
-                    font,
-                    Component.translatable("ccnr_rp.gui.admin.seq.anchor_hint").getString(),
-                    sqFieldX1,
-                    sqFieldY1 + 22,
-                    RpTheme.TEXT_DIM);
-        } else if (stepSel >= 0 && stepSel < seqSteps.size()) {
-            String type = str(seqSteps.get(stepSel), "type", "WAIT").toUpperCase(java.util.Locale.ROOT);
-            g.drawString(
-                    font,
-                    Component.translatable("ccnr_rp.gui.admin.label.step_params", type)
-                            .getString(),
-                    sqFieldX1,
-                    sqFieldY1 - 12,
-                    RpTheme.TEXT_DIM);
-            // 字段描述以输入框灰色占位提示呈现（值空显示，输入即消失），不再画在框内与输入文本重叠
-            for (EditBox b : seqBoxes.values()) {
-                b.render(g, mouseX, mouseY, partialTick);
-            }
-        }
-    }
-
-    /** 流程编辑器弹窗命中（在 mouseClicked 顶部调用，弹窗期间吞掉底层点击）。 */
-    private boolean sequenceModalClick(double mx, double my, int button) {
-        if (inRect((int) mx, (int) my, sqRuleX1, sqRuleY1, sqRuleX2, sqRuleY2)) {
-            cycleStepType();
-            return true;
-        }
-        if (inRect((int) mx, (int) my, sqAddX1, sqAddY1, sqAddX2, sqAddY2)) {
-            addSeqStep();
-            return true;
-        }
-        if (inRect((int) mx, (int) my, sqSaveX1, sqSaveY1, sqSaveX2, sqSaveY2)) {
-            saveSequenceModal();
-            return true;
-        }
-        if (inRect((int) mx, (int) my, sqCancelX1, sqCancelY1, sqCancelX2, sqCancelY2)) {
-            closeSequenceModal();
-            return true;
-        }
-        for (int i = 0; i < sqUpBounds.size(); i++) {
-            int[] b = sqUpBounds.get(i);
-            if (inRect((int) mx, (int) my, b[0], b[1], b[2], b[3])) {
-                collectSeqFields();
-                int idx = b.length > 4 ? b[4] : -1;
-                if (idx > 0 && idx < seqSteps.size()) { // 所有步骤（含锚点）可上移，但不能越过首位
-                    java.util.Collections.swap(seqSteps, idx, idx - 1);
-                    stepSel = idx - 1;
-                }
-                rebuildSeqBoxes();
-                return true;
-            }
-        }
-        for (int i = 0; i < sqDownBounds.size(); i++) {
-            int[] b = sqDownBounds.get(i);
-            if (inRect((int) mx, (int) my, b[0], b[1], b[2], b[3])) {
-                collectSeqFields();
-                int idx = b.length > 4 ? b[4] : -1;
-                if (idx >= 0 && idx + 1 < seqSteps.size()) {
-                    java.util.Collections.swap(seqSteps, idx, idx + 1);
-                    stepSel = idx + 1;
-                }
-                rebuildSeqBoxes();
-                return true;
-            }
-        }
-        for (int i = 0; i < sqDelBounds.size(); i++) {
-            int[] b = sqDelBounds.get(i);
-            if (inRect((int) mx, (int) my, b[0], b[1], b[2], b[3])) {
-                int idx = b.length > 4 ? b[4] : -1;
-                if (idx >= 0 && idx < seqSteps.size() && !isTriggerStep(idx)) { // 锚点不可删除
-                    seqSteps.remove(idx);
-                    if (stepSel >= seqSteps.size()) {
-                        stepSel = seqSteps.size() - 1;
-                    }
-                }
-                rebuildSeqBoxes();
-                return true;
-            }
-        }
-        for (int i = 0; i < sqStepBounds.size(); i++) {
-            int[] b = sqStepBounds.get(i);
-            if (inRect((int) mx, (int) my, b[0], b[1], b[2], b[3])) {
-                collectSeqFields();
-                int idx = b.length > 4 ? b[4] : -1;
-                if (idx >= 0 && idx < seqSteps.size()) {
-                    stepSel = idx;
-                }
-                rebuildSeqBoxes();
-                return true;
-            }
-        }
-        for (EditBox box : seqBoxes.values()) {
-            if (box.mouseClicked(mx, my, button)) {
-                setFocused(box); // 弹窗点击绕过 super.mouseClicked，需手动把屏幕焦点给到输入框，键盘输入才能路由进来
-                return true;
-            }
-        }
-        return true;
     }
 
     private JsonObject selFaction() {
@@ -3473,7 +2311,6 @@ public class RpAdminScreen extends Screen {
         p.addProperty("tier", tierIdx + 1);
         p.addProperty("music", musicBox.getValue());
         p.addProperty("cmdcamScene", camSceneBox == null ? "" : camSceneBox.getValue());
-        p.addProperty("cinematicBlackScreen", facCinBlack);
         requestCrud("faction", edit ? "update" : "create", p);
     }
 
@@ -3592,10 +2429,9 @@ public class RpAdminScreen extends Screen {
     // ---------- 通用 ----------
 
     private EditBox mkBox(int x, int y, int w, String key, String value, boolean locked) {
-        EditBox box = new EditBox(font, x, y, w, 18, Component.translatable(key));
+        EditBox box = new RpEditBox(font, x, y, w, 18, Component.translatable(key));
         box.setMaxLength(512);
         box.setValue(value == null ? "" : value);
-        box.setTextColor(RpTheme.CYAN);
         box.setEditable(!locked);
         addRenderableWidget(box);
         fieldLabels.add(new Object[] {x, y - 10, key});
@@ -3608,7 +2444,7 @@ public class RpAdminScreen extends Screen {
             String key = (String) l[2];
             String text =
                     key.startsWith("ccnr_rp.") ? Component.translatable(key).getString() : key;
-            g.drawString(font, text, (Integer) l[0], (Integer) l[1], RpTheme.TEXT_DIM, false);
+            g.drawString(font, text, (Integer) l[0], (Integer) l[1], RpTheme.TEXT_SECONDARY, false);
         }
     }
 
@@ -3620,7 +2456,7 @@ public class RpAdminScreen extends Screen {
         RpChannels.sendToServer(new RpPackets.ManagerCrudC2S(kind, action, payload.toString()));
     }
 
-    /** 更新/删除先向服务端做影响预检（波及角色/波/事件/阶段），确认后再执行；新建直接执行。 */
+    /** 更新/删除先向服务端做影响预检，确认后再执行；新建直接执行。 */
     void requestCrud(String kind, String action, JsonObject payload) {
         if ("create".equals(action)) {
             sendCrud(kind, action, payload);
@@ -3766,11 +2602,11 @@ public class RpAdminScreen extends Screen {
                 dgX1 + 14,
                 dgY1 + 10,
                 RpTheme.RED_LINE,
-                true);
+                false);
         g.fill(dgX1 + 8, dgY1 + 28, dgX2 - 8, dgY1 + 29, RpTheme.CYAN_DIM);
         int msgY = dgY1 + 38;
         for (String line : msgLines) {
-            g.drawString(font, line, dgX1 + 14, msgY, RpTheme.TEXT_PRIMARY);
+            g.drawString(font, line, dgX1 + 14, msgY, RpTheme.TEXT_PRIMARY, false);
             msgY += 12;
         }
         g.drawString(
@@ -3782,7 +2618,8 @@ public class RpAdminScreen extends Screen {
                         w - 28),
                 dgX1 + 14,
                 msgY + 4,
-                RpTheme.TEXT_DIM);
+                RpTheme.TEXT_SECONDARY,
+                false);
         int bw = Math.max(88, (w - 48) / 2);
         int by = dgY2 - 32;
         dgOkX1 = dgX1 + 14;
@@ -3844,7 +2681,7 @@ public class RpAdminScreen extends Screen {
                     "forceRetain",
                     "hudEnabled",
                     "hudProfessionText",
-                    "firstJoinAutoDeploy" -> true;
+                    "firstJoinAutoDeploy" -> false;
             case "deployAdventureMode", "hudFactionText", "hudHealthText" -> false;
             default -> true;
         };
@@ -3853,13 +2690,15 @@ public class RpAdminScreen extends Screen {
     /** settings.json 字符串项默认值（与服务端 ManagerSettings.defaults() 保持一致）。 */
     private static String settingStringDefault(String key) {
         return switch (key) {
-            case "firstJoinProfession" -> "m5_intern";
+            case "firstJoinProfession" -> "hq_ceo";
             default -> "";
         };
     }
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        mx /= layoutScale;
+        my /= layoutScale;
         // 危险操作确认框最优先：它盖住整屏，确认期间的点击一律归它（docs/01 §10.2）
         if (dangerOpen()) {
             return dangerClick((int) mx, (int) my, button);
@@ -3873,7 +2712,7 @@ public class RpAdminScreen extends Screen {
                     int[] b = idSugBounds.get(i);
                     if (mx >= b[0] && mx <= b[2] && my >= b[1] && my <= b[3]) {
                         if (idSugBox != null && i < idSugItems.size()) {
-                            idSugBox.setValue(applyIdSug(idSugBox.getValue(), sugTargetId(idSugItems.get(i))));
+                            idSugBox.setValue(sugTargetId(idSugItems.get(i)));
                         }
                         idSugIdx = -1;
                         return true;
@@ -3909,26 +2748,13 @@ public class RpAdminScreen extends Screen {
                 }
             }
         }
-        // 限制目标补全提示点击优先（选中项填入限制目标框；填入原始 id 而非显示名）
-        if (!limitTargetSugBounds.isEmpty()) {
-            for (int i = 0; i < limitTargetSugBounds.size(); i++) {
-                int[] b = limitTargetSugBounds.get(i);
-                if (mx >= b[0] && mx <= b[2] && my >= b[1] && my <= b[3]) {
-                    if (nameBox != null && i < limitTargetSugItems.size()) {
-                        nameBox.setValue(sugTargetId(limitTargetSugItems.get(i)));
-                    }
-                    limitTargetSugIdx = -1;
-                    return true;
-                }
-            }
-        }
-        // 通用 id 补全点击（刷新波/设置页/序列弹窗的 id 类输入框；多值框追加，单值框替换）
+        // 通用 id 补全点击（设置页的职业 id 输入框）
         if (!idSugBounds.isEmpty()) {
             for (int i = 0; i < idSugBounds.size(); i++) {
                 int[] b = idSugBounds.get(i);
                 if (mx >= b[0] && mx <= b[2] && my >= b[1] && my <= b[3]) {
                     if (idSugBox != null && i < idSugItems.size()) {
-                        idSugBox.setValue(applyIdSug(idSugBox.getValue(), sugTargetId(idSugItems.get(i))));
+                        idSugBox.setValue(sugTargetId(idSugItems.get(i)));
                     }
                     idSugIdx = -1;
                     return true;
@@ -3959,8 +2785,8 @@ public class RpAdminScreen extends Screen {
                 return true;
             }
         }
-        // 列表滚动条：按住游标拖拽 / 点击轨道跳转（经验规则/关系管理/阵营组页签为自包含页签，无通用列表行高，跳过）
-        if (tab != TAB_SETTINGS && tab != TAB_XP && tab != TAB_RELATION && tab != TAB_GROUPS && tab != TAB_VARIABLES) {
+        // 列表滚动条：按住游标拖拽 / 点击轨道跳转（关系管理/阵营组页签为自包含页签，无通用列表行高，跳过）
+        if (tab == TAB_PROFESSION || tab == TAB_FACTION) {
             int maxRows = Math.max(1, (listY2 - listY1 - LIST_HDR_H) / rowHeight());
             int ns = RpScrollbar.clickV(
                     (int) mx,
@@ -3991,28 +2817,12 @@ public class RpAdminScreen extends Screen {
             }
             return true;
         }
-        if (saveLoadoutOpen) {
-            if (mx >= slOkX1 && mx <= slOkX2 && my >= slOkY1 && my <= slOkY2) {
-                saveLoadoutOpen = false;
-                RpChannels.sendToServer(new RpPackets.AdminProfessionSaveFullC2S(saveLoadoutTarget));
-                return true;
-            }
-            if (mx >= slNoX1 && mx <= slNoX2 && my >= slNoY1 && my <= slNoY2) {
-                saveLoadoutOpen = false;
-                return true;
-            }
-            return true; // 未命中也不放行到底层
-        }
         if (iconModalOpen) {
             iconModalClick(mx, my, button); // 图标选择弹窗：命中单元格/取消处理，未命中关闭
             return true;
         }
         if (radioModalOpen) {
             radioModalClick(mx, my, button); // 无线电编辑弹窗：命中按钮/输入框处理，未命中也不放行到底层
-            return true;
-        }
-        if (seqModalOpen) {
-            sequenceModalClick(mx, my, button); // 流程编辑器弹窗：命中按钮/输入框处理，未命中也不放行到底层
             return true;
         }
         if (spawnModalOpen) {
@@ -4025,10 +2835,6 @@ public class RpAdminScreen extends Screen {
         }
         // 阵营组页签成员下拉/注入：同样须在 super 之前命中
         if (tab == TAB_GROUPS && groupsTab().mouseClickedOverlay((int) mx, (int) my, button)) {
-            return true;
-        }
-        // 自定义设定页签弹性层（当前无浮层，保留同序调用点以对齐其余独立页签）：同样须在 super 之前命中
-        if (tab == TAB_VARIABLES && variablesTab().mouseClickedOverlay((int) mx, (int) my, button)) {
             return true;
         }
         if (super.mouseClicked(mx, my, button)) {
@@ -4068,14 +2874,7 @@ public class RpAdminScreen extends Screen {
                 scroll = 0;
                 selProfId = "";
                 selFactionId = "";
-                selSelId = "";
-                selLimitId = "";
                 rebuild();
-                return true;
-            }
-        }
-        if (tab == TAB_XP) {
-            if (rulesTab().mouseClicked((int) mx, (int) my, button)) {
                 return true;
             }
         }
@@ -4086,11 +2885,6 @@ public class RpAdminScreen extends Screen {
         }
         if (tab == TAB_GROUPS) {
             if (groupsTab().mouseClicked((int) mx, (int) my, button)) {
-                return true;
-            }
-        }
-        if (tab == TAB_VARIABLES) {
-            if (variablesTab().mouseClicked((int) mx, (int) my, button)) {
                 return true;
             }
         }
@@ -4136,6 +2930,10 @@ public class RpAdminScreen extends Screen {
     /** 滚动条拖拽：按住游标移动即滚动；无线电弹窗打开时优先处理句子拖拽调序。 */
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        mx /= layoutScale;
+        my /= layoutScale;
+        dx /= layoutScale;
+        dy /= layoutScale;
         // 无线电弹窗句子拖拽调序（优先于其它滚动条拖拽）
         if (radioModalOpen && radioDragIdx >= 0) {
             int target = radioDragTarget(my);
@@ -4188,11 +2986,7 @@ public class RpAdminScreen extends Screen {
         int dragId = RpScrollbar.dragId();
         if (dragId >= TAB_SB_BASE) {
             boolean consumed = false;
-            if (tab == TAB_XP) {
-                consumed = rulesTab().mouseDragged((int) mx, (int) my);
-            } else if (tab == TAB_VARIABLES) {
-                consumed = variablesTab().mouseDragged((int) mx, (int) my);
-            } else if (tab == TAB_RELATION) {
+            if (tab == TAB_RELATION) {
                 consumed = relationTab().mouseDragged((int) mx, (int) my);
             } else if (tab == TAB_GROUPS) {
                 consumed = groupsTab().mouseDragged((int) mx, (int) my);
@@ -4211,6 +3005,8 @@ public class RpAdminScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
+        mx /= layoutScale;
+        my /= layoutScale;
         if (radioModalOpen && radioDragIdx >= 0) {
             radioDragIdx = -1; // 结束句子拖拽调序
             return true;
@@ -4233,43 +3029,11 @@ public class RpAdminScreen extends Screen {
     }
 
     private void selectItem(JsonObject item) {
-        editedSequence = null; // 切换条目：丢弃未保存的流程编辑结果（避免串到其他条目）
         if (tab == TAB_PROFESSION) {
             selectProfession(item);
-            return;
-        }
-        if (tab == TAB_FACTION) {
+        } else if (tab == TAB_FACTION) {
             selectFaction(item);
-            return;
         }
-        if (tab == TAB_LIMITS) {
-            selectLimit(item);
-            return;
-        }
-        selSelId = str(item, "id");
-        if (tab == TAB_EVENT) {
-            evState = !item.has("enabled") || item.get("enabled").getAsBoolean();
-        } else if (tab == TAB_WAVE) {
-            String mode = str(item, "mode");
-            // 兼容旧版持久化的 "RECRUIT"：映射到 RESURRECTION 索引，避免重存时静默变 SELF_DEPLOY
-            if ("RECRUIT".equalsIgnoreCase(mode)) {
-                mode = "RESURRECTION";
-            }
-            for (int i = 0; i < Modes.length; i++) {
-                if (Modes[i].equalsIgnoreCase(mode)) {
-                    modeIdx = i;
-                }
-            }
-            if (item.has("deployAt") && item.get("deployAt").isJsonObject()) {
-                String ty = str(item.getAsJsonObject("deployAt"), "type");
-                for (int i = 0; i < DeployTypes.length; i++) {
-                    if (DeployTypes[i].equalsIgnoreCase(ty)) {
-                        deployIdx = i;
-                    }
-                }
-            }
-        }
-        rebuild();
     }
 
     private JsonObject visibleProfession(int i) {
@@ -4299,7 +3063,6 @@ public class RpAdminScreen extends Screen {
         syncFactionIconTier(f);
         // 入场电影开关仅在切换选中阵营时同步一次；不能在 rebuild()/sync 里每次覆盖，
         // 否则点击「入场全屏黑」触发 rebuild() 时会被服务端快照回退，开关看似点不动。
-        facCinBlack = boolOf(f, "cinematicBlackScreen", true);
         rebuild();
     }
 
@@ -4326,18 +3089,6 @@ public class RpAdminScreen extends Screen {
                 .getString();
     }
 
-    private void selectLimit(JsonObject r) {
-        selLimitId = str(r, "id");
-        String type = str(r, "type", "").toUpperCase(java.util.Locale.ROOT);
-        for (int i = 0; i < LIMIT_TYPES.length; i++) {
-            if (LIMIT_TYPES[i].equals(type)) {
-                limitTypeIdx = i;
-                break;
-            }
-        }
-        rebuild();
-    }
-
     private static int tierOf(JsonObject f) {
         try {
             return f.has("tier") ? f.get("tier").getAsInt() : 2;
@@ -4348,6 +3099,8 @@ public class RpAdminScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        mouseX /= layoutScale;
+        mouseY /= layoutScale;
         if (dangerOpen()) {
             return true; // 确认框打开时滚轮也不放行（否则背后列表仍在滚动）
         }
@@ -4355,14 +3108,6 @@ public class RpAdminScreen extends Screen {
         if (maxTabScroll > 0 && mouseY >= py1 + 42 && mouseY <= py1 + TAB_SB_Y + TAB_SB_H) {
             tabScroll = Math.max(0, Math.min(tabScroll - (int) (delta * 6), maxTabScroll));
             rebuild();
-            return true;
-        }
-        if (seqModalOpen) {
-            // 流程编辑器：仅步骤列表区滚动
-            if (mouseY >= sqListY1 && mouseY <= sqListY2) {
-                seqScroll = (int)
-                        Math.max(0, Math.min(seqScroll - delta / 8, Math.max(0, seqSteps.size() - seqMaxVisible())));
-            }
             return true;
         }
         if (iconModalOpen) {
@@ -4390,12 +3135,8 @@ public class RpAdminScreen extends Screen {
             }
             return true;
         }
-        if (impactOpen || spawnModalOpen || saveLoadoutOpen) {
+        if (impactOpen || spawnModalOpen) {
             return true; // 弹窗打开时不滚动底层列表
-        }
-        if (tab == TAB_XP) {
-            rulesTab().mouseScrolled((int) mouseX, (int) mouseY, delta);
-            return true;
         }
         if (tab == TAB_RELATION) {
             relationTab().mouseScrolled((int) mouseX, (int) mouseY, delta);
@@ -4403,10 +3144,6 @@ public class RpAdminScreen extends Screen {
         }
         if (tab == TAB_GROUPS) {
             groupsTab().mouseScrolled((int) mouseX, (int) mouseY, delta);
-            return true;
-        }
-        if (tab == TAB_VARIABLES) {
-            variablesTab().mouseScrolled((int) mouseX, (int) mouseY, delta);
             return true;
         }
         if (tab == TAB_PROFESSION) {
@@ -4435,14 +3172,10 @@ public class RpAdminScreen extends Screen {
             }
             return true;
         }
-        // Esc：先关弹窗返回上层表单（影响确认/部署点/无线电/流程编辑器），而不是关闭整个管理面板
+        // Esc：先关弹窗返回上层表单（影响确认/部署点/无线电），而不是关闭整个管理面板
         if (impactOpen && keyCode == 256) {
             impactOpen = false; // Esc = 取消（等同「否」），不执行 CRUD
             cancelImpact();
-            return true;
-        }
-        if (saveLoadoutOpen && keyCode == 256) {
-            saveLoadoutOpen = false; // Esc = 取消（等同「否」），不发保存包
             return true;
         }
         if (spawnModalOpen && keyCode == 256) {
@@ -4457,24 +3190,14 @@ public class RpAdminScreen extends Screen {
             closeRadioModal();
             return true;
         }
-        if (seqModalOpen && keyCode == 256) {
-            closeSequenceModal();
-            return true;
-        }
         if (attributeModalOpen && keyCode == 256) {
             closeAttributeModal();
             return true;
-        }
-        if (tab == TAB_XP && rulesTab().keyPressed(keyCode, scanCode, modifiers)) {
-            return true; // 经验规则页签：事件补全候选上/下/回车/Esc
         }
         if (tab == TAB_RELATION && relationTab().keyPressed(keyCode, scanCode, modifiers)) {
             return true;
         }
         if (tab == TAB_GROUPS && groupsTab().keyPressed(keyCode, scanCode, modifiers)) {
-            return true;
-        }
-        if (tab == TAB_VARIABLES && variablesTab().keyPressed(keyCode, scanCode, modifiers)) {
             return true;
         }
         if (!camSugItems.isEmpty() && camSugBox != null && camSugBox.isFocused()) {
@@ -4519,27 +3242,6 @@ public class RpAdminScreen extends Screen {
                 return true;
             }
         }
-        if (!limitTargetSugItems.isEmpty() && nameBox != null && nameBox.isFocused()) {
-            if (keyCode == 264) { // Down
-                limitTargetSugIdx = (limitTargetSugIdx + 1) % limitTargetSugItems.size();
-                return true;
-            }
-            if (keyCode == 265) { // Up
-                limitTargetSugIdx = (limitTargetSugIdx - 1 + limitTargetSugItems.size()) % limitTargetSugItems.size();
-                return true;
-            }
-            if (keyCode == 257 || keyCode == 335) { // Enter / Numpad Enter
-                if (limitTargetSugIdx >= 0 && limitTargetSugIdx < limitTargetSugItems.size()) {
-                    nameBox.setValue(sugTargetId(limitTargetSugItems.get(limitTargetSugIdx)));
-                }
-                limitTargetSugIdx = -1;
-                return true;
-            }
-            if (keyCode == 256) { // Esc
-                limitTargetSugIdx = -1;
-                return true;
-            }
-        }
         if (!idSugItems.isEmpty() && idSugBox != null && idSugBox.isFocused()) {
             if (keyCode == 264) { // Down
                 idSugIdx = (idSugIdx + 1) % idSugItems.size();
@@ -4551,7 +3253,7 @@ public class RpAdminScreen extends Screen {
             }
             if (keyCode == 257 || keyCode == 335) { // Enter / Numpad Enter
                 if (idSugIdx >= 0 && idSugIdx < idSugItems.size()) {
-                    idSugBox.setValue(applyIdSug(idSugBox.getValue(), sugTargetId(idSugItems.get(idSugIdx))));
+                    idSugBox.setValue(sugTargetId(idSugItems.get(idSugIdx)));
                 }
                 idSugIdx = -1;
                 return true;
@@ -4577,53 +3279,48 @@ public class RpAdminScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        renderBackground(g);
-        // 模态（弹窗）打开时，仅保留深色背景 + 弹窗本身，彻底隐藏下层管理界面
+        g.pose().pushPose();
+        try {
+            g.pose().scale(layoutScale, layoutScale, 1f);
+            renderPanel(g, (int) (mouseX / layoutScale), (int) (mouseY / layoutScale), partialTick);
+        } finally {
+            g.pose().popPose();
+        }
+    }
+
+    private void renderPanel(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        // 模态（弹窗）打开时，仅保留遮罩与弹窗，彻底隐藏下层管理界面
         boolean modal = dangerOpen() // 危险操作二次确认（删除）：同样必须隐藏下层（docs/01 §10-1）
                 || impactOpen
                 || spawnModalOpen
-                || seqModalOpen
                 || radioModalOpen
-                || saveLoadoutOpen
                 || iconModalOpen
                 || attributeModalOpen;
         if (!modal) {
             RpTheme.terminalFrame(g, px1, py1, px2, py2, RpTheme.RADIUS_LARGE);
-            RpTheme.gridOverlay(g, px1 + 4, py1 + 4, px2 - 4, py2 - 4);
-            g.drawString(
-                    font,
-                    "[CCNR] " + title.getString().toUpperCase(java.util.Locale.ROOT),
-                    px1 + 12,
-                    py1 + 8,
-                    RpTheme.CYAN,
-                    true);
-            // 素版：不再绘制黄色「● ADMIN」徽章；非管理员保留红色无权限提示
+            g.drawString(font, title, px1 + 12, py1 + 10, RpTheme.TEXT_PRIMARY, false);
             if (!ClientCharacterState.isAdmin()) {
                 g.drawString(
                         font,
-                        "● "
-                                + Component.translatable("ccnr_rp.gui.admin.no_perm")
-                                        .getString(),
-                        px1 + 12 + font.width(title.getString()) + 14,
+                        Component.translatable("ccnr_rp.gui.admin.no_perm"),
+                        px1 + 24 + font.width(title),
                         py1 + 10,
                         RpTheme.RED,
-                        true);
+                        false);
             }
-            boolean hover = mouseX >= closeX1 && mouseX <= closeX2 && mouseY >= closeY1 && mouseY <= closeY2;
-            if (hover) {
-                g.fill(closeX1 - 2, closeY1 - 1, closeX2 + 2, closeY2 + 1, RpTheme.RED_BG_FILL);
-            }
-            g.drawString(
-                    font,
-                    "X",
-                    (closeX1 + closeX2) / 2 - 2,
-                    closeY1 + 4,
-                    hover ? RpTheme.CYAN : RpTheme.TEXT_SECONDARY,
-                    true);
-            g.fill(px1 + 8, py1 + 26, px2 - 8, py1 + 27, RpTheme.CYAN_DIM);
+            boolean hover = inRect(mouseX, mouseY, closeX1, closeY1, closeX2, closeY2);
+            RpButton.draw(
+                    g,
+                    closeX1,
+                    closeY1,
+                    closeX2,
+                    closeY2,
+                    Component.translatable("ccnr_rp.gui.admin.field.close").getString(),
+                    hover ? RpTheme.PANEL_BORDER_BRIGHT : RpTheme.PANEL_BORDER,
+                    false);
 
             // 裁剪到页签区：滚动时被推出面板边界的页签不画出界
-            g.enableScissor(px1 + 8, py1 + 40, px2 - 8, py1 + 66);
+            RpTheme.scissor(g, px1 + 8, py1 + 40, px2 - 8, py1 + 66);
             for (int i = 0; i < TABS.length; i++) {
                 int[] b = rowBounds.get(i);
                 boolean sel = tab == i;
@@ -4641,9 +3338,10 @@ public class RpAdminScreen extends Screen {
                             hov ? RpTheme.PANEL_BORDER_BRIGHT : RpTheme.PANEL_BORDER,
                             hov ? RpTheme.PANEL_BG_ALT : RpTheme.PANEL_BG);
                 }
-                g.drawCenteredString(
+                centered(
+                        g,
                         font,
-                        RpTheme.tag(Component.translatable(TABS[i]).getString()),
+                        RpTheme.clip(font, Component.translatable(TABS[i]).getString(), b[2] - b[0] - 8),
                         (b[0] + b[2]) / 2,
                         b[1] + 6,
                         sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_SECONDARY);
@@ -4656,58 +3354,50 @@ public class RpAdminScreen extends Screen {
                 int sbX1 = px1 + 12;
                 int sbX2 = px2 - 12;
                 int sbY = py1 + TAB_SB_Y;
-                g.fill(sbX1, sbY, sbX2, sbY + TAB_SB_H, RpTheme.TAB_TRACK); // 轨道
+                RpRoundRect.fill(g, sbX1, sbY, sbX2, sbY + TAB_SB_H, 2f, RpTheme.TAB_TRACK); // 轨道
                 int total = maxTabScroll + avail;
                 tabThumbW = Math.max(24, (sbX2 - sbX1) * avail / total);
                 int travel = sbX2 - sbX1 - tabThumbW;
                 tabThumbX1 = travel <= 0 ? sbX1 : sbX1 + (int) ((long) travel * tabScroll / maxTabScroll);
-                g.fill(tabThumbX1, sbY, tabThumbX1 + tabThumbW, sbY + TAB_SB_H, RpTheme.PANEL_BORDER_BRIGHT);
+                RpRoundRect.fill(
+                        g, tabThumbX1, sbY, tabThumbX1 + tabThumbW, sbY + TAB_SB_H, 2f, RpTheme.PANEL_BORDER_BRIGHT);
             }
 
             if (tab == TAB_SETTINGS) {
                 renderSettings(g, mouseX, mouseY);
-            } else if (tab == TAB_XP) {
-                rulesTab().render(g, mouseX, mouseY);
             } else if (tab == TAB_RELATION) {
                 relationTab().render(g, mouseX, mouseY);
             } else if (tab == TAB_GROUPS) {
                 groupsTab().render(g, mouseX, mouseY);
-            } else if (tab == TAB_VARIABLES) {
-                variablesTab().render(g, mouseX, mouseY);
             } else {
                 renderListTab(g, mouseX, mouseY);
             }
             renderFieldLabels(g);
             if (!notice.isBlank()) {
-                g.drawCenteredString(
+                centered(
+                        g,
                         font,
-                        "[ "
-                                + Component.translatable("ccnr_rp.gui.admin.system")
-                                        .getString() + " ] " + notice,
+                        RpTheme.clip(font, notice, px2 - px1 - 24),
                         (px1 + px2) / 2,
                         py2 - 46,
                         RpTheme.RED_LINE);
             }
             // 右键删除的可发现性提示（仅通用定义页签：这些页签底部有空白行；子页签各自有提示位）
-            if (tab != TAB_SETTINGS
-                    && tab != TAB_XP
-                    && tab != TAB_GROUPS
-                    && tab != TAB_RELATION
-                    && tab != TAB_VARIABLES) {
-                g.drawCenteredString(
+            if (tab == TAB_PROFESSION || tab == TAB_FACTION) {
+                centered(
+                        g,
                         font,
                         Component.translatable("ccnr_rp.gui.admin.hint.right_click")
                                 .getString(),
                         (px1 + px2) / 2,
                         py2 - 34,
-                        RpTheme.TEXT_DIM);
+                        RpTheme.TEXT_SECONDARY);
             }
             super.render(g, mouseX, mouseY, partialTick);
             // 输入补全框置顶渲染：super.render 会绘制所有 widget（输入框/按钮），
             // 若补全框先画会被盖住；这里在 widget 之后绘制，保证下拉框始终在最上层可点可看。
             renderMusicSuggestions(g, mouseX, mouseY);
             renderCamSceneSuggestions(g, mouseX, mouseY);
-            renderLimitTargetSuggestions(g, mouseX, mouseY);
             resolveIdSugSource();
             renderIdSuggestions(g, mouseX, mouseY);
             // 关系页签阵营下拉弹层：同样需盖住输入框，放最后绘制
@@ -4718,18 +3408,9 @@ public class RpAdminScreen extends Screen {
             if (tab == TAB_GROUPS) {
                 groupsTab().renderOverlay(g, mouseX, mouseY);
             }
-            // 自定义设定页签弹性层：盖住输入框，放最后绘制
-            if (tab == TAB_VARIABLES) {
-                variablesTab().renderOverlay(g, mouseX, mouseY);
-            }
-            // CRT 扫描线（内容层之上，低透明度屏幕质感；对齐前端 body::before）
-            RpTheme.scanlines(g, px1, py1, px2, py2);
         }
         if (impactOpen) {
             renderImpactModal(g, mouseX, mouseY);
-        }
-        if (saveLoadoutOpen) {
-            renderSaveLoadoutModal(g, mouseX, mouseY);
         }
         if (iconModalOpen) {
             renderIconModal(g, mouseX, mouseY);
@@ -4739,12 +3420,6 @@ public class RpAdminScreen extends Screen {
         }
         if (radioModalOpen) {
             renderRadioModal(g, mouseX, mouseY, partialTick);
-        }
-        if (seqModalOpen) {
-            renderSequenceModal(g, mouseX, mouseY, partialTick);
-            // 序列弹窗内 id 输入框（波 ID/职业/阵营）补全：在弹窗内容之后绘制，置顶于弹窗控件之上
-            resolveIdSugSource();
-            renderIdSuggestions(g, mouseX, mouseY);
         }
         if (attributeModalOpen) {
             renderAttributeModal(g, mouseX, mouseY, partialTick);
@@ -4802,7 +3477,7 @@ public class RpAdminScreen extends Screen {
     private void renderCamSceneSuggestions(GuiGraphics g, int mx, int my) {
         camSugBounds.clear();
         camSugBox = null;
-        boolean form = tab == TAB_FACTION || tab == TAB_PROFESSION || tab == TAB_WAVE;
+        boolean form = tab == TAB_FACTION || tab == TAB_PROFESSION;
         if (!form || camSceneBox == null || !camSceneBox.isFocused()) {
             camSugItems = new ArrayList<>();
             camSugIdx = -1;
@@ -4839,70 +3514,6 @@ public class RpAdminScreen extends Screen {
         }
     }
 
-    /** 限制目标补全：限制页「目标」输入框（nameBox）聚焦时按当前类型（FACTION/PROFESSION）补全对应 id；GLOBAL 无目标不触发。 */
-    private void renderLimitTargetSuggestions(GuiGraphics g, int mx, int my) {
-        limitTargetSugBounds.clear();
-        boolean form = tab == TAB_LIMITS && nameBox != null && nameBox.isFocused();
-        String type = LIMIT_TYPES[limitTypeIdx];
-        if (!form || "GLOBAL".equals(type)) {
-            limitTargetSugItems = new ArrayList<>();
-            limitTargetSugIdx = -1;
-            lastLimitTargetQuery = null;
-            return;
-        }
-        String q = nameBox.getValue() == null ? "" : nameBox.getValue().toLowerCase(java.util.Locale.ROOT);
-        if (!q.equals(lastLimitTargetQuery)) {
-            lastLimitTargetQuery = q;
-            limitTargetSugIdx = -1;
-        }
-        limitTargetSugItems = new ArrayList<>();
-        if ("FACTION".equals(type)) {
-            for (JsonObject f : ClientCharacterState.factions()) {
-                String id = str(f, "id");
-                String label = str(f, "name").isBlank() ? id : str(f, "name") + "(" + id + ")";
-                if (q.isBlank()
-                        || id.toLowerCase(java.util.Locale.ROOT).contains(q)
-                        || str(f, "name").toLowerCase(java.util.Locale.ROOT).contains(q)) {
-                    limitTargetSugItems.add(label);
-                }
-            }
-        } else {
-            for (JsonObject p : ClientCharacterState.professions()) {
-                String id = str(p, "id");
-                String label = str(p, "name").isBlank() ? id : str(p, "name") + "(" + id + ")";
-                if (q.isBlank()
-                        || id.toLowerCase(java.util.Locale.ROOT).contains(q)
-                        || str(p, "name").toLowerCase(java.util.Locale.ROOT).contains(q)) {
-                    limitTargetSugItems.add(label);
-                }
-            }
-        }
-        if (limitTargetSugIdx >= limitTargetSugItems.size()) {
-            limitTargetSugIdx = limitTargetSugItems.size() - 1;
-        }
-        if (limitTargetSugItems.isEmpty()) {
-            return;
-        }
-        int sx = nameBox.getX();
-        int sy = nameBox.getY() + 20;
-        int sw = nameBox.getWidth();
-        int n = Math.min(6, limitTargetSugItems.size());
-        RpTheme.suggestionPopup(g, sx, sy, sw, n);
-        for (int i = 0; i < n; i++) {
-            int yy = sy + i * 12;
-            RpTheme.suggestionRow(
-                    g,
-                    font,
-                    sx,
-                    yy,
-                    sw,
-                    limitTargetSugItems.get(i),
-                    i == limitTargetSugIdx,
-                    hovRow(mx, my, sx, yy, sw));
-            limitTargetSugBounds.add(new int[] {sx, yy, sx + sw, yy + 12});
-        }
-    }
-
     /** 通用 id 补全数据源：按枚举返回候选（显示名(id) 形式，含名称与 id 双匹配）。 */
     private List<String> idSugCandidates(SugSource src) {
         List<String> out = new ArrayList<>();
@@ -4911,19 +3522,6 @@ public class RpAdminScreen extends Screen {
                 String id = str(p, "id");
                 out.add(str(p, "name").isBlank() ? id : str(p, "name") + "(" + id + ")");
             }
-        } else if (src == SugSource.FACTION) {
-            for (JsonObject f : ClientCharacterState.factions()) {
-                String id = str(f, "id");
-                out.add(str(f, "name").isBlank() ? id : str(f, "name") + "(" + id + ")");
-            }
-        } else if (src == SugSource.WAVE) {
-            for (JsonObject w : ClientCharacterState.managerWaves()) {
-                out.add(str(w, "id"));
-            }
-        } else if (src == SugSource.DIMENSION) {
-            out.add("minecraft:overworld");
-            out.add("minecraft:the_nether");
-            out.add("minecraft:the_end");
         } else if (src == SugSource.ATTRIBUTE) {
             // 属性 id 是注册名，直接整条候选（无「名字(id)」包装，故 sugTargetId 原样返回）
             out.addAll(ClientCharacterState.attributeIds());
@@ -4932,9 +3530,7 @@ public class RpAdminScreen extends Screen {
     }
 
     /**
-     * 推断通用 id 补全源（每帧渲染前调用）：
-     * 主表单按 tab + 聚焦框识别（刷新波：维度/职业ID/阵营ID；设置页：首次入服职业）；
-     * 序列弹窗打开时按 seqBoxes 键识别（WAVE=波ID / FORCE_PICK professions=职业 / faction=阵营）。
+     * 推断通用 id 补全源（每帧渲染前调用）。
      */
     private void resolveIdSugSource() {
         idSugSource = SugSource.NONE;
@@ -4951,35 +3547,7 @@ public class RpAdminScreen extends Screen {
             }
             return;
         }
-        if (seqModalOpen) {
-            for (java.util.Map.Entry<String, net.minecraft.client.gui.components.EditBox> e : seqBoxes.entrySet()) {
-                if (e.getValue().isFocused()) {
-                    String k = e.getKey();
-                    if ("wave".equals(k)) {
-                        idSugSource = SugSource.WAVE;
-                    } else if ("professions".equals(k)) {
-                        idSugSource = SugSource.PROFESSION;
-                    } else if ("faction".equals(k)) {
-                        idSugSource = SugSource.FACTION;
-                    }
-                    idSugBox = e.getValue();
-                    return;
-                }
-            }
-            return;
-        }
-        if (tab == TAB_WAVE) {
-            if (nameBox != null && nameBox.isFocused()) {
-                idSugSource = SugSource.DIMENSION;
-                idSugBox = nameBox;
-            } else if (descBox != null && descBox.isFocused()) {
-                idSugSource = SugSource.PROFESSION;
-                idSugBox = descBox;
-            } else if (musicBox != null && musicBox.isFocused()) {
-                idSugSource = SugSource.FACTION;
-                idSugBox = musicBox;
-            }
-        } else if (tab == TAB_SETTINGS) {
+        if (tab == TAB_SETTINGS) {
             // 首次入服自动部署职业（字符串设置项）：补全职业 id
             net.minecraft.client.gui.components.EditBox fj = cfgBoxes.get("firstJoinProfession");
             if (fj != null && fj.isFocused()) {
@@ -4989,7 +3557,7 @@ public class RpAdminScreen extends Screen {
         }
     }
 
-    /** 通用 id 补全渲染：idSugBox（主表单或序列弹窗的 id 类输入框）聚焦时按数据源过滤绘制下拉。 */
+    /** 通用 id 补全渲染：idSugBox（设置页或属性弹窗的 id 类输入框）聚焦时按数据源过滤绘制下拉。 */
     private void renderIdSuggestions(GuiGraphics g, int mx, int my) {
         idSugBounds.clear();
         if (idSugSource == SugSource.NONE || idSugBox == null || !idSugBox.isFocused()) {
@@ -5046,7 +3614,7 @@ public class RpAdminScreen extends Screen {
                 mX1 + 14,
                 mY1 + 10,
                 RpTheme.RED_LINE,
-                true);
+                false);
         g.fill(mX1 + 8, mY1 + 28, mX2 - 8, mY1 + 29, RpTheme.CYAN_DIM);
         int y = mY1 + 38;
         g.drawString(
@@ -5054,11 +3622,12 @@ public class RpAdminScreen extends Screen {
                 Component.translatable("ccnr_rp.gui.admin.impact.hint").getString(),
                 mX1 + 14,
                 y,
-                RpTheme.TEXT_DIM);
+                RpTheme.TEXT_SECONDARY,
+                false);
         y += 14;
         for (String line : impactLines) {
             // 引用行可能很长（"用户(12): a, b, c…"），按面板宽裁剪（docs/11 §8.4）
-            g.drawString(font, RpTheme.clip(font, "• " + line, w - 36), mX1 + 18, y, RpTheme.RED_LINE);
+            g.drawString(font, RpTheme.clip(font, "• " + line, w - 36), mX1 + 18, y, RpTheme.RED_LINE, false);
             y += 12;
         }
         int bw = Math.max(90, (w - 48) / 2);
@@ -5093,88 +3662,6 @@ public class RpAdminScreen extends Screen {
                 false);
     }
 
-    /** 保存装备二次确认弹窗：覆盖职业装备前征询（隐藏下层 / Esc=取消不发包；手动绘制无 widget，docs/01 §10）。 */
-    private void renderSaveLoadoutModal(GuiGraphics g, int mouseX, int mouseY) {
-        RpTheme.modalScrim(g, width, height);
-        int w = Math.min(520, width - 80);
-        int h = 96 + 3 * 12 + 40;
-        slX1 = (width - w) / 2;
-        slY1 = (height - h) / 2;
-        slX2 = slX1 + w;
-        slY2 = slY1 + h;
-        RpTheme.terminalPanel(g, slX1, slY1, slX2, slY2, RpTheme.RADIUS_LARGE);
-        g.drawString(
-                font,
-                Component.translatable("ccnr_rp.gui.admin.save_loadout.title")
-                        .getString()
-                        .toUpperCase(java.util.Locale.ROOT),
-                slX1 + 14,
-                slY1 + 10,
-                RpTheme.RED_LINE,
-                true);
-        g.fill(slX1 + 8, slY1 + 28, slX2 - 8, slY1 + 29, RpTheme.CYAN_DIM);
-        String targetName = saveLoadoutTarget;
-        for (JsonObject p : ClientCharacterState.professions()) {
-            if (str(p, "id").equals(saveLoadoutTarget)) {
-                String n = str(p, "name");
-                targetName = n.isBlank() ? saveLoadoutTarget : n + " (" + saveLoadoutTarget + ")";
-                break;
-            }
-        }
-        int y = slY1 + 38;
-        g.drawString(
-                font,
-                Component.translatable("ccnr_rp.gui.admin.save_loadout.hint").getString(),
-                slX1 + 14,
-                y,
-                RpTheme.TEXT_DIM);
-        y += 14;
-        g.drawString(
-                font,
-                Component.translatable("ccnr_rp.gui.admin.save_loadout.target", targetName)
-                        .getString(),
-                slX1 + 14,
-                y,
-                RpTheme.TEXT_PRIMARY);
-        y += 14;
-        g.drawString(
-                font,
-                Component.translatable("ccnr_rp.gui.admin.save_loadout.warn").getString(),
-                slX1 + 14,
-                y,
-                RpTheme.RED_LINE);
-        int bw = Math.max(90, (w - 48) / 2);
-        int by = slY2 - 34;
-        slOkX1 = slX1 + 14;
-        slOkY1 = by;
-        slOkX2 = slOkX1 + bw;
-        slOkY2 = by + 20;
-        slNoX1 = slX2 - 14 - bw;
-        slNoY1 = by;
-        slNoX2 = slX2 - 14;
-        slNoY2 = by + 20;
-        boolean hOk = mouseX >= slOkX1 && mouseX <= slOkX2 && mouseY >= slOkY1 && mouseY <= slOkY2;
-        boolean hNo = mouseX >= slNoX1 && mouseX <= slNoX2 && mouseY >= slNoY1 && mouseY <= slNoY2;
-        RpButton.draw(
-                g,
-                slOkX1,
-                slOkY1,
-                slOkX2,
-                slOkY2,
-                Component.translatable("ccnr_rp.gui.admin.save_loadout.confirm").getString(),
-                hOk ? RpTheme.RED : RpTheme.CYAN,
-                true);
-        RpButton.draw(
-                g,
-                slNoX1,
-                slNoY1,
-                slNoX2,
-                slNoY2,
-                Component.translatable("ccnr_rp.gui.admin.save_loadout.cancel").getString(),
-                hNo ? RpTheme.RED : RpTheme.TEXT_SECONDARY,
-                false);
-    }
-
     private void renderListTab(GuiGraphics g, int mouseX, int mouseY) {
         List<JsonObject> items = listItems();
         int rowH = rowHeight();
@@ -5188,8 +3675,9 @@ public class RpAdminScreen extends Screen {
                 font,
                 Component.translatable(TABS[tab]).getString() + " (" + items.size() + ")",
                 listX1 + 4,
-                listY1 + 1,
-                RpTheme.TEXT_DIM);
+                listY1 + 3,
+                RpTheme.TEXT_SECONDARY,
+                false);
         // 表头带与行列表分隔线（避免表头文字压到首行）
         g.fill(listX1, listY1 + LIST_HDR_H - 1, listX2, listY1 + LIST_HDR_H, RpTheme.PANEL_BORDER);
         for (int i = 0; i < items.size() && i < maxVisible; i++) {
@@ -5205,61 +3693,38 @@ public class RpAdminScreen extends Screen {
             int fx = b[0] + 5;
             if (tab == TAB_FACTION) {
                 // 阵营行：左侧徽章 + 文字右移
-                RpIcons.factionBadge(g, b[0] + 16, b[1] + 11, 8, item, sel);
+                RpIcons.factionBadge(g, b[0] + 16, b[1] + 13, 8, item, sel);
                 fx = b[0] + 28;
             }
-            String main = str(item, "name").isBlank() ? str(item, "id") : str(item, "name");
-            if (tab == TAB_LIMITS) {
-                // 限制行：主文案 = 类型 + 目标；右侧上限
-                main = str(item, "type", "") + (str(item, "target", "").isBlank() ? "" : " / " + str(item, "target"));
-            }
-            g.drawString(font, main, fx, b[1] + 1, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_PRIMARY, true);
-            g.drawString(font, str(item, "id"), fx, b[1] + 11, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_DIM, true);
-            if (tab == TAB_LIMITS) {
-                String lim = Component.translatable("ccnr_rp.gui.admin.label.limit", num(item, "limit", 0))
-                        .getString();
+            String id = str(item, "id");
+            String main = str(item, "name");
+            int mainWidth = b[2] - 10 - fx;
+            boolean single = main.isBlank() || main.equals(id);
+            g.drawString(
+                    font,
+                    RpTheme.clip(font, single ? id : main, mainWidth),
+                    fx,
+                    b[1] + (single ? 7 : 3),
+                    sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_PRIMARY,
+                    false);
+            if (!single) {
                 g.drawString(
                         font,
-                        lim,
-                        b[2] - 8 - font.width(lim),
-                        b[1] + 1,
-                        sel ? RpTheme.ACCENT_TEXT : RpTheme.STATUS_ALIVE,
-                        true);
-            }
-            // 职业缺装备设定 → 右侧小标记
-            if (tab == TAB_PROFESSION && isProfessionLoadoutEmpty(item)) {
-                String warn = Component.translatable("ccnr_rp.gui.admin.label.missing_gear")
-                        .getString();
-                g.drawString(font, warn, b[2] - 8 - font.width(warn), b[1] + 11, RpTheme.TEXT_BRIGHT, true);
+                        RpTheme.clip(font, id, mainWidth),
+                        fx,
+                        b[1] + 14,
+                        sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_SECONDARY,
+                        false);
             }
         }
         RpScrollbar.draw(g, listX2 - 6, listY1 + LIST_HDR_H, listY2, items.size(), maxVisible, off);
-    }
-
-    /** 职业 loadout 是否缺装备设定（无 loadout 或 inventory/armor/offhand 全空）。 */
-    private static boolean isProfessionLoadoutEmpty(JsonObject prof) {
-        if (prof == null || !prof.has("loadout") || !prof.get("loadout").isJsonObject()) {
-            return true;
-        }
-        JsonObject lo = prof.getAsJsonObject("loadout");
-        boolean invEmpty = !lo.has("inventory")
-                || !lo.get("inventory").isJsonArray()
-                || lo.getAsJsonArray("inventory").isEmpty();
-        boolean armEmpty = !lo.has("armor")
-                || !lo.get("armor").isJsonArray()
-                || lo.getAsJsonArray("armor").isEmpty();
-        boolean ohEmpty = !lo.has("offhand")
-                || !lo.get("offhand").isJsonObject()
-                || lo.getAsJsonObject("offhand").size() == 0;
-        return invEmpty && armEmpty && ohEmpty;
     }
 
     private String currentSelId() {
         return switch (tab) {
             case TAB_PROFESSION -> selProfId;
             case TAB_FACTION -> selFactionId;
-            case TAB_LIMITS -> selLimitId;
-            default -> selSelId;
+            default -> "";
         };
     }
 
@@ -5304,12 +3769,12 @@ public class RpAdminScreen extends Screen {
                     int swX = settingsRight() - 50; // 46 宽开关 + 4px 右距，右对齐
                     drawSwitch(g, swX, y + 4, on);
                 }
-                g.drawString(font, settingLabel(key), x + 8, y + 6, RpTheme.TEXT_PRIMARY, true);
+                g.drawString(font, settingLabel(key), x + 8, y + 6, RpTheme.TEXT_PRIMARY, false);
             } else {
                 // serverconfig 数值行（标签 + 输入框；输入框由 buildSettingsForm 生成并定位）
                 String key = cfgKeys.get(i - switches.size());
                 RpTheme.sectionCard(g, x, y, x + w, y + 22);
-                g.drawString(font, cfgLabel(key), x + 6, y + 6, RpTheme.TEXT_PRIMARY, true);
+                g.drawString(font, cfgLabel(key), x + 6, y + 6, RpTheme.TEXT_PRIMARY, false);
             }
             y += 30;
         }
@@ -5352,10 +3817,6 @@ public class RpAdminScreen extends Screen {
                     .getString();
             case "offlinePollSeconds" -> Component.translatable("ccnr_rp.gui.admin.serverconfig.offline_poll")
                     .getString();
-            case "evalIntervalTicks" -> Component.translatable("ccnr_rp.gui.admin.serverconfig.eval_interval")
-                    .getString();
-            case "pollTicks" -> Component.translatable("ccnr_rp.gui.admin.serverconfig.wave_poll")
-                    .getString();
             case "deployDelayTicks" -> Component.translatable("ccnr_rp.gui.admin.serverconfig.deploy_delay")
                     .getString();
             case "dutyXpPerSecond" -> Component.translatable("ccnr_rp.gui.admin.serverconfig.duty_xp")
@@ -5396,13 +3857,14 @@ public class RpAdminScreen extends Screen {
                 on ? RpTheme.CYAN : RpTheme.PANEL_BORDER,
                 on ? RpTheme.SURFACE_CONTROL_ON : RpTheme.SURFACE_CONTROL_OFF);
         if (on) {
-            g.fill(sx + sw / 2 + 2, sy + 3, sx + sw - 3, sy + 11, RpTheme.CYAN);
+            RpRoundRect.fill(g, sx + sw / 2 + 2, sy + 3, sx + sw - 3, sy + 11, 2f, RpTheme.CYAN);
         } else {
-            g.fill(sx + 3, sy + 3, sx + sw / 2 - 2, sy + 11, RpTheme.TEXT_DIM);
+            RpRoundRect.fill(g, sx + 3, sy + 3, sx + sw / 2 - 2, sy + 11, 2f, RpTheme.TEXT_SECONDARY);
         }
         String label = Component.translatable(on ? "ccnr_rp.gui.admin.value.on" : "ccnr_rp.gui.admin.value.off")
                 .getString();
-        g.drawString(font, label, sx - font.width(label) - 8, sy + 3, on ? RpTheme.CYAN : RpTheme.TEXT_DIM, true);
+        g.drawString(
+                font, label, sx - font.width(label) - 8, sy + 3, on ? RpTheme.CYAN : RpTheme.TEXT_SECONDARY, false);
     }
 
     private void renderProfessionList(GuiGraphics g, int mouseX, int mouseY) {
@@ -5417,7 +3879,8 @@ public class RpAdminScreen extends Screen {
                         .getString(),
                 listX1 + 4,
                 listY1 - 4,
-                RpTheme.TEXT_DIM);
+                RpTheme.TEXT_SECONDARY,
+                false);
         for (int i = 0; i < profs.size() && i < maxVisible; i++) {
             JsonObject p = profs.get(off + i);
             int[] b = rowBounds.get(TABS.length + i);
@@ -5429,8 +3892,8 @@ public class RpAdminScreen extends Screen {
                 RpTheme.listRow(g, b[0], b[1], b[2], b[3] + 1, i, hov);
             }
             int fx = b[0] + 5;
-            g.drawString(font, str(p, "name"), fx, b[1] + 1, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_PRIMARY, true);
-            g.drawString(font, str(p, "id"), fx, b[1] + 11, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_DIM, true);
+            g.drawString(font, str(p, "name"), fx, b[1] + 1, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_PRIMARY, false);
+            g.drawString(font, str(p, "id"), fx, b[1] + 11, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_SECONDARY, false);
         }
     }
 
@@ -5444,7 +3907,8 @@ public class RpAdminScreen extends Screen {
                         .getString(),
                 listX1 + 4,
                 listY1 - 4,
-                RpTheme.TEXT_DIM);
+                RpTheme.TEXT_SECONDARY,
+                false);
         for (int i = 0; i < facs.size(); i++) {
             JsonObject f = facs.get(i);
             int[] b = rowBounds.get(TABS.length + i);
@@ -5456,8 +3920,9 @@ public class RpAdminScreen extends Screen {
                 RpTheme.listRow(g, b[0], b[1], b[2], b[3] + 1, i, hov);
             }
             g.drawString(
-                    font, str(f, "name"), b[0] + 5, b[1] + 2, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_PRIMARY, true);
-            g.drawString(font, str(f, "id"), b[0] + 5, b[1] + 12, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_DIM, true);
+                    font, str(f, "name"), b[0] + 5, b[1] + 2, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_PRIMARY, false);
+            g.drawString(
+                    font, str(f, "id"), b[0] + 5, b[1] + 12, sel ? RpTheme.ACCENT_TEXT : RpTheme.TEXT_SECONDARY, false);
         }
     }
 

@@ -29,8 +29,7 @@ public abstract class InventoryObserverMixin {
         Player owner = ((Inventory) (Object) this).player;
         if (owner instanceof ServerPlayer sp && CCNRRPMod.users != null) {
             String uuid = sp.getUUID().toString();
-            boolean deployed =
-                    CCNRRPMod.users.isAlive(uuid) || com.ccnrcom.rp.sequence.SequenceEngine.isConscripted(uuid);
+            boolean deployed = CCNRRPMod.users.isAlive(uuid);
             if (!deployed) {
                 cir.setReturnValue(false); // 观察者：禁止物品入包
             }

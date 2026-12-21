@@ -12,8 +12,8 @@ import net.minecraft.client.gui.GuiGraphics;
 
 /**
  * 经验 HUD（经验系统 v3）：右下角内收（不贴角）、水平居中、文字中心对齐。
- * 仅「结算时」显示：结算动画（纯视觉；服务端结算瞬时完成）——结算后**先等 3 秒**
- * （列表静止展示）→ 最底一项缓慢移入数字并消失 → 数字更新 → 列表下移补齐 → 停顿 →
+ * 仅「结算时」显示：结算动画（纯视觉；服务端结算瞬时完成），结算后**先等 3 秒**
+ * （列表静止展示）→ 最底一项移入数字并消失 → 数字更新 → 列表下移补齐 → 停顿 →
  * 循环至全部吸入 → 数字停在新总值；动画播完后总数字**停留 5 秒**再消失。
  * 存活期间不常驻显示；死亡结算动画（含死亡界面）同样可见。
  */
@@ -38,13 +38,13 @@ public final class XpHudOverlay {
     private static long startAt = 0;
     /** 结算动画开始前等待时长（ms）。 */
     private static final long START_DELAY_MS = 3000;
-    /** 单项飞入时长（ms）：放慢，让结算过程看得清。 */
-    private static final long FLY_MS = 700;
+    /** 单项飞入时长（ms）：只用于数值变化反馈。 */
+    private static final long FLY_MS = 200;
     /** 项目间停顿（ms）。 */
     private static final long GAP_MS = 150;
 
-    private static final int ROW_H = 15;
-    private static final int NUM_H = 12;
+    private static final int ROW_H = 16;
+    private static final int NUM_H = 24;
     private static final int MAX_ROWS = 12;
     /** 水平居中锚点（距右缘内收，靠近中心不贴角）。 */
     private static final int CX_INSET = 260;
@@ -122,15 +122,14 @@ public final class XpHudOverlay {
                 if (t >= 1f) {
                     animTotal = Math.max(0, animTotal + flying.value()); // 数字更新
                     flying = null;
+                    if (animRemaining.isEmpty()) {
+                        animTotal = total;
+                        resultUntil = now + RESULT_MS;
+                    }
                     nextFlyAt = now + GAP_MS; // 项目间停顿
                     t = 1f;
                 }
                 drawAnim(g, w, h, Math.min(1f, t));
-                return;
-            }
-            if (animRemaining.isEmpty()) {
-                animTotal = total; // 全部吸入：数字停在终值
-                resultUntil = now + RESULT_MS; // 总数字停留 5 秒
                 return;
             }
             if (now < startAt) {
@@ -145,59 +144,43 @@ public final class XpHudOverlay {
             drawAnim(g, w, h, 1f); // 停顿：剩余项目静止在终位
             return;
         }
-        drawResult(g, w, h);
-    }
-
-    /** 动画结束后的结果展示：仅总数字（停留 RESULT_MS 后隐藏）。 */
-    private static void drawResult(GuiGraphics g, int w, int h) {
-        var font = Minecraft.getInstance().font;
-        int cx = w - CX_INSET;
-        int numTop = h - BOTTOM_INSET - NUM_H;
-        g.drawCenteredString(
-                font,
-                net.minecraft.network.chat.Component.literal(String.valueOf(animTotal)),
-                cx,
-                numTop,
-                RpTheme.TEXT_PRIMARY);
+        drawAnim(g, w, h, 1f);
     }
 
     private static void drawAnim(GuiGraphics g, int w, int h, float t) {
-        var font = Minecraft.getInstance().font;
-        int cx = w - CX_INSET;
-        int numTop = h - BOTTOM_INSET - NUM_H;
+        Minecraft mc = Minecraft.getInstance();
+        var font = mc.font;
+        String totalText = net.minecraft.network.chat.Component.translatable("ccnr_rp.hud.xp_total", animTotal)
+                .getString();
+        int panelW = Math.min(w - 16, Math.max(152, font.width(totalText) + 24));
+        int cx = Math.max(8 + panelW / 2, w - CX_INSET);
+        int x = cx - panelW / 2;
+        int bottom = h - BOTTOM_INSET;
+        int numTop = bottom - NUM_H + 8;
         int n = animRemaining.size();
-        // 缓动：先快后慢收尾（飞入/下移共用），停顿阶段 t=1 恒为静止
-        float e = t >= 1f ? 1f : t * (2f - t);
-        // 剩余项目整体下移一格补齐空位
-        for (int i = 0; i < n; i++) {
-            if (n + 1 - i > MAX_ROWS) {
-                continue;
-            }
-            int y = numTop - ROW_H * (n + 1 - i) + Math.round(e * ROW_H);
-            drawItem(g, animRemaining.get(i), cx, y, 255);
+        int rows = Math.min(MAX_ROWS, (bottom - NUM_H - 8) / ROW_H);
+        int shown = Math.min(rows, n + (flying == null ? 0 : 1));
+        RpTheme.hudCard(g, x, bottom - NUM_H - shown * ROW_H, x + panelW, bottom, RpTheme.PANEL_BORDER);
+        // 关闭画面效果时保持条目静止，仍按原节奏结算每一项。
+        boolean motion = mc.options.screenEffectScale().get() > 0.0;
+        float e = flying == null ? 1f : motion ? t * (2f - t) : 0f;
+        int shift = Math.round(e * ROW_H);
+        int first = Math.max(0, n - shown + (flying == null ? 0 : 1));
+        for (int i = first; i < n; i++) {
+            int y = numTop - ROW_H * (n + 1 - i) + shift;
+            drawItem(g, animRemaining.get(i), cx, y, panelW - 16);
         }
-        // 飞入项：从底部槽位移向数字行，渐隐消失
-        if (flying != null) {
-            int y = numTop - ROW_H + Math.round(e * ROW_H);
-            int alpha = Math.max(0, Math.min(255, Math.round(255 * (1f - e))));
-            drawItem(g, flying, cx, y, alpha);
+        if (flying != null && shift <= ROW_H - font.lineHeight) {
+            drawItem(g, flying, cx, numTop - ROW_H + shift, panelW - 16);
         }
-        g.drawCenteredString(
-                font,
-                net.minecraft.network.chat.Component.literal(String.valueOf(animTotal)),
-                cx,
-                numTop,
-                RpTheme.TEXT_PRIMARY);
+        g.drawString(font, totalText, cx - font.width(totalText) / 2, numTop, RpTheme.TEXT_PRIMARY, false);
     }
 
-    /** 一行：严格「符号数值 标题」（如 +100 击杀奖金）；正=绿、负=红。 */
-    private static void drawItem(GuiGraphics g, Item it, int cx, int y, int alpha) {
+    /** 加减号保留在数值前，长标题按面板宽度截断。 */
+    private static void drawItem(GuiGraphics g, Item it, int cx, int y, int width) {
         var font = Minecraft.getInstance().font;
-        String sign = it.value() >= 0 ? "+" : "-";
-        String text = sign + Math.abs(it.value()) + " " + it.title();
-        int base = it.value() >= 0 ? RpTheme.TEXT_BRIGHT : RpTheme.RED_LINE;
-        int color = (base & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
-        g.drawCenteredString(font, net.minecraft.network.chat.Component.literal(text), cx, y, color);
+        String text = RpTheme.clip(font, (it.value() >= 0 ? "+" : "") + it.value() + " " + it.title(), width);
+        g.drawString(font, text, cx - font.width(text) / 2, y, RpTheme.TEXT_SECONDARY, false);
     }
 
     private static JsonObject parse(String payload) {

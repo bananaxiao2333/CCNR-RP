@@ -23,6 +23,11 @@ import net.minecraft.server.level.ServerPlayer;
  * 多角色角色库、皮肤上传与绑定已全部移除。
  */
 public final class CharacterService {
+    private static final java.util.Map<java.util.UUID, Long> ARMORY_EDIT_RATE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long ARMORY_EDIT_COOLDOWN_MS = 500L;
+    private static final int ARMORY_MAX_NBT_BYTES = 64 * 1024;
+    private static final int ARMORY_MAX_TOTAL_BYTES = 256 * 1024;
     private static final org.apache.logging.log4j.Logger LOGGER = org.apache.logging.log4j.LogManager.getLogger();
 
     private final MinecraftServer server;
@@ -92,11 +97,12 @@ public final class CharacterService {
             long userXp,
             int userLevel,
             boolean userLevelKnown,
-            boolean anySupportRevive,
             String status,
             String professionId,
             String factionId,
-            long cooldownUntil) {}
+            long cooldownUntil,
+            JsonObject equipment,
+            JsonObject access) {}
 
     /** 单玩家的全服广播载荷（后台组装，主线程发送；tags 全服共享同一 payload）。 */
     private record PendingPush(
@@ -104,6 +110,7 @@ public final class CharacterService {
 
     /** 服务端停止时关闭广播构建线程（docs/01 §9.4 对称清理）。 */
     public static void shutdownBroadcaster() {
+        com.ccnrcom.rp.profession.OutfitStore.clear();
         BROADCASTER.shutdown();
     }
 
@@ -126,14 +133,13 @@ public final class CharacterService {
         this.server = server;
     }
 
-    /** 观察者：地位 OBSERVING 且未被征召。 */
     public static boolean isObserver(ServerPlayer player) {
         if (player == null || CCNRRPMod.users == null) {
             return false;
         }
         String uuid = player.getUUID().toString();
         boolean active = CCNRRPMod.users.status(uuid) != CharacterStatus.OBSERVING;
-        return !active && !com.ccnrcom.rp.sequence.SequenceEngine.isConscripted(uuid);
+        return !active;
     }
 
     private static CharacterService service() {
@@ -156,16 +162,6 @@ public final class CharacterService {
         }
     }
 
-    /** 用户开关：「以任何支援身份复活」（K 面板切换）。 */
-    public static void onUserAnySupport(ServerPlayer player, boolean on) {
-        if (player == null) {
-            return;
-        }
-        CCNRRPMod.users.setAnySupportRevive(player.getUUID().toString(), on);
-        service().sendError(player, on ? "ccnr_rp.user.any_support.on" : "ccnr_rp.user.any_support.off");
-        service().sendList(player);
-    }
-
     // ---------- 部署入口（自刷新） ----------
 
     /**
@@ -174,6 +170,11 @@ public final class CharacterService {
      * 然后交给 SpawnFramework.deployPosition 落地。
      */
     public static void onDeployPosition(ServerPlayer player, String professionId) {
+        onDeployPosition(player, professionId, com.ccnrcom.rp.profession.GunCatalog.Selection.empty());
+    }
+
+    public static void onDeployPosition(
+            ServerPlayer player, String professionId, com.ccnrcom.rp.profession.GunCatalog.Selection armoryChoices) {
         if (player == null || professionId == null || professionId.isBlank()) {
             return;
         }
@@ -204,6 +205,10 @@ public final class CharacterService {
             svc.sendError(player, "ccnr_rp.character.error.profession", professionId);
             return;
         }
+        if (!com.ccnrcom.rp.web.AccessPolicy.allowed(player, professionId)) {
+            svc.sendError(player, "ccnr_rp.access.denied");
+            return;
+        }
         int required = com.ccnrcom.rp.faction.FactionProfessions.unlockLevel(def);
         int userLevel = CCNRRPMod.users.level(uuid);
         if (userLevel < required) {
@@ -215,31 +220,25 @@ public final class CharacterService {
                     String.valueOf(userLevel));
             return;
         }
-        if (CCNRRPMod.spawnFramework == null || !CCNRRPMod.spawnFramework.deployPosition(player, professionId)) {
+        if (CCNRRPMod.spawnFramework == null
+                || !CCNRRPMod.spawnFramework.deployPosition(player, professionId, armoryChoices)) {
             svc.sendError(player, "ccnr_rp.spawn.error.self_deploy");
             return;
         }
-        // 部署成功：以 UserService 写回角色/状态（幂等）
-        CCNRRPMod.users.setRole(uuid, professionId, com.ccnrcom.rp.faction.FactionProfessions.factionId(def));
-        CCNRRPMod.users.setStatus(uuid, CharacterStatus.ALIVE);
-        CCNRRPMod.users.setCooldown(uuid, 0);
-        CCNRRPMod.users.save();
-        svc.sendError(player, "ccnr_rp.spawn.deployed", com.ccnrcom.rp.faction.FactionProfessions.idsSafeName(def));
-        svc.sendList(player);
-        // 部署落位的汇聚点之一（另一处在 SpawnFramework.deploy()）：走 onDeployPosition 的自部署经过这里。
-        // 只有两处，所以没有为它再造一个「统一部署入口」——那会把对方的部署流程抄一份（见 CCNR-PM 的同类教训）。
-        com.ccnrcom.rp.sync.DataReports.event(
-                com.ccnrcom.rp.sync.EventKinds.CHARACTER_DEPLOYED,
-                player.getName().getString() + " 部署为 " + com.ccnrcom.rp.faction.FactionProfessions.idsSafeName(def),
-                b -> b.setActorUuid(uuid).setTargetUuid(uuid).setDefinitionId(professionId));
+        // SpawnFramework.deploy 已保存角色、刷新列表、发出通知并记录本次部署。
     }
 
     /**
      * 重新部署（GUI 确认后）：玩家在场（ALIVE）时直接重新部署为选定职位——不处死、不留遗体、不结算死亡经验；
-     * 统一 deploy() 清背包 → 发放新职位装备 → 传送到部署点 → 入场电影 → ALIVE（冷却清零）。
+     * 统一 deploy() 清背包 → 发放本次选中的武器库物品 → 传送到部署点 → 入场电影 → ALIVE（冷却清零）。
      * 校验：素材同步 → 在场状态 → 职位存在 → 等级达标，然后交给 SpawnFramework.redeploy 落地。
      */
     public static void onKillDeploy(ServerPlayer player, String professionId) {
+        onKillDeploy(player, professionId, com.ccnrcom.rp.profession.GunCatalog.Selection.empty());
+    }
+
+    public static void onKillDeploy(
+            ServerPlayer player, String professionId, com.ccnrcom.rp.profession.GunCatalog.Selection armoryChoices) {
         if (player == null || professionId == null || professionId.isBlank()) {
             return;
         }
@@ -266,6 +265,10 @@ public final class CharacterService {
             svc.sendError(player, "ccnr_rp.character.error.profession", professionId);
             return;
         }
+        if (!com.ccnrcom.rp.web.AccessPolicy.allowed(player, professionId)) {
+            svc.sendError(player, "ccnr_rp.access.denied");
+            return;
+        }
         int required = com.ccnrcom.rp.faction.FactionProfessions.unlockLevel(def);
         int userLevel = CCNRRPMod.users.level(uuid);
         if (userLevel < required) {
@@ -282,11 +285,155 @@ public final class CharacterService {
             return;
         }
         // 直接重新部署（不处死、不留遗体、不结算死亡经验）
-        if (!CCNRRPMod.spawnFramework.redeploy(player, professionId)) {
+        if (!CCNRRPMod.spawnFramework.redeploy(player, professionId, armoryChoices)) {
             svc.sendError(player, "ccnr_rp.spawn.error.self_deploy");
             return;
         }
         svc.sendList(player);
+    }
+
+    /** C2S 军械部署入口，统一走正式部署或重部署服务端校验。 */
+    public static void onArmoryDeploy(
+            ServerPlayer player,
+            String professionId,
+            java.util.List<String> ids,
+            boolean redeploy,
+            java.util.Map<String, java.util.List<String>> guns,
+            java.util.Map<String, Integer> tools) {
+        var choices = new com.ccnrcom.rp.profession.GunCatalog.Selection(ids, guns, tools);
+        if (redeploy) onKillDeploy(player, professionId, choices);
+        else onDeployPosition(player, professionId, choices);
+    }
+
+    /** 管理员新增/删除职业军械。空 entryId 从主手采集，非空按 id 删除。 */
+    public static void onArmoryEdit(
+            ServerPlayer player,
+            String professionId,
+            String entryId,
+            int slot,
+            String name,
+            String category,
+            int sourceSlot,
+            String expectedItem) {
+        if (player == null
+                || !com.ccnrcom.rp.util.Permissions.canAdmin(
+                        player, com.ccnrcom.rp.util.Permissions.ADMIN_PROFESSION)) {
+            armoryError(player, "permission");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        ARMORY_EDIT_RATE.values().removeIf(timestamp -> now - timestamp >= ARMORY_EDIT_COOLDOWN_MS);
+        Long prev = ARMORY_EDIT_RATE.get(player.getUUID());
+        if (prev != null && now - prev < ARMORY_EDIT_COOLDOWN_MS) {
+            armoryError(player, "rate");
+            return;
+        }
+        ARMORY_EDIT_RATE.put(player.getUUID(), now);
+        if (CCNRRPMod.factions == null || slot < 0 || slot > 40) {
+            armoryError(player, "slot");
+            return;
+        }
+        if (professionId == null
+                || professionId.length() > 64
+                || entryId == null
+                || entryId.length() > 64
+                || name == null
+                || name.length() > 128) {
+            armoryError(player, "length");
+            return;
+        }
+        var def = CCNRRPMod.factions.findProfession(professionId).orElse(null);
+        if (def == null) {
+            armoryError(player, "profession");
+            return;
+        }
+        com.google.gson.JsonArray arr = new com.google.gson.JsonArray();
+        boolean found = false;
+        for (var e : com.ccnrcom.rp.faction.FactionProfessions.armory(def)) {
+            if (entryId.equals(e.id())) {
+                found = true;
+                continue;
+            }
+            var o = new com.google.gson.JsonObject();
+            o.addProperty("id", e.id());
+            o.addProperty("category", e.category());
+            o.addProperty("name", e.name());
+            o.addProperty("slot", e.slot());
+            o.addProperty("item", e.item());
+            o.addProperty("count", e.count());
+            if (e.nbt() != null) o.addProperty("nbt", e.nbt());
+            arr.add(o);
+        }
+        if (entryId.isBlank()) {
+            var stack = com.ccnrcom.rp.profession.Wardrobe.source(player, sourceSlot, expectedItem);
+            if (com.ccnrcom.rp.profession.GunCatalog.reserved(stack)) {
+                armoryError(player, "item");
+                return;
+            }
+            if (stack.isEmpty()) {
+                armoryError(player, "empty_hand");
+                return;
+            }
+            if (stack.getCount() > stack.getMaxStackSize()
+                    || !com.ccnrcom.rp.profession.ArmoryManager.validSlot(stack, slot)) {
+                armoryError(player, "item");
+                return;
+            }
+            var item = com.ccnrcom.rp.profession.ItemStackCodec.fromStack(slot, stack);
+            if (item.nbtBase64() != null && item.nbtBase64().length() > ARMORY_MAX_NBT_BYTES) {
+                armoryError(player, "nbt");
+                return;
+            }
+            String newId = "armory_" + java.util.UUID.randomUUID();
+            for (String pid : CCNRRPMod.factions.professionIds()) {
+                var other = CCNRRPMod.factions.findProfession(pid).orElse(null);
+                for (var a : com.ccnrcom.rp.faction.FactionProfessions.armory(other))
+                    if (a.id().equals(newId)) {
+                        armoryError(player, "duplicate");
+                        return;
+                    }
+            }
+            var o = com.ccnrcom.rp.profession.ProfessionJson.slotToJson(item);
+            o.addProperty("id", newId);
+            String label = name.isBlank() ? stack.getHoverName().getString() : name.trim();
+            if (label.length() > 128) {
+                armoryError(player, "length");
+                return;
+            }
+            if (!category.isEmpty() && !com.ccnrcom.rp.profession.ArmoryCategory.valid(category)) {
+                armoryError(player, "item");
+                return;
+            }
+            o.addProperty("category", category.isEmpty() ? com.ccnrcom.rp.profession.ArmoryCategory.of(o) : category);
+            o.addProperty("name", label);
+            arr.add(o);
+        } else if (!found) {
+            armoryError(player, "missing");
+            return;
+        }
+        int total = arr.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        // 单个职业保存的 NBT 与全服列表的网络预算分开控制。预留用户状态和占用人数空间。
+        if (entryId.isBlank()
+                && (total > ARMORY_MAX_TOTAL_BYTES
+                        || arr.size() > 128
+                        || buildSharedListRoot().toString().length() > 240000)) {
+            armoryError(player, "payload");
+            return;
+        }
+        var errors = CCNRRPMod.factions.setProfessionArmory(professionId, arr);
+        if (!errors.isEmpty()) {
+            armoryError(player, "write");
+            return;
+        }
+        broadcastConfigAll(player);
+        service()
+                .sendError(
+                        player,
+                        entryId.isBlank() ? "ccnr_rp.profession.armory.added" : "ccnr_rp.profession.armory.removed");
+    }
+
+    private static void armoryError(ServerPlayer player, String reason) {
+        if (player != null) service().sendError(player, "ccnr_rp.profession.armory.error." + reason);
     }
 
     // ---------- 管理器（管理员）----------
@@ -366,7 +513,6 @@ public final class CharacterService {
             }
             snaps.add(snapshot(p));
         }
-        JsonObject occupancy = occupancyJson();
         List<String> camScenes = com.ccnrcom.rp.cmdcam.CamSceneBridge.savedSceneNames(server.overworld());
         // 已注册属性 id（原版 + 已装 mod）：属性档案弹窗的属性 id 输入框补全候选。
         // 主线程只取一次（注册表扫描），再按玩家复制——不放进逐玩家的 applyManagerUserFields 里重复扫。
@@ -374,7 +520,7 @@ public final class CharacterService {
         String tagsPayload = playerTagsJson().toString();
         BROADCASTER.execute(() -> {
             try {
-                JsonObject sharedList = buildSharedListRoot(occupancy);
+                JsonObject sharedList = buildSharedListRoot();
                 JsonObject sharedMgr = buildSharedManagerRoot();
                 String music = musicListJson();
                 List<PendingPush> pending = new ArrayList<>(snaps.size());
@@ -431,29 +577,12 @@ public final class CharacterService {
                 // 等级门控仍然用**本地**曲线算（服务端是规则的权威端，见 CCNR-Data docs/04 §3.4）；
                 // 这个标志只影响**显示**：数据服务没确认过时界面不显示等级。
                 com.ccnrcom.rp.sync.DataReports.profileKnown(uuid),
-                CCNRRPMod.users.anySupportRevive(uuid),
                 CCNRRPMod.users.status(uuid).name().toLowerCase(java.util.Locale.ROOT),
                 CCNRRPMod.users.professionId(uuid),
                 CCNRRPMod.users.factionId(uuid),
-                CCNRRPMod.users.cooldownUntil(uuid));
-    }
-
-    /** 在职统计快照（主线程构建：用户表非线程安全，后台只读快照嵌入共享载荷）。 */
-    private static JsonObject occupancyJson() {
-        JsonObject occ = new JsonObject();
-        JsonObject occProf = new JsonObject();
-        if (CCNRRPMod.users != null && CCNRRPMod.factions != null) {
-            for (String pid : CCNRRPMod.factions.professionIds()) {
-                occProf.addProperty(pid, CCNRRPMod.users.aliveCountByProfession(pid));
-            }
-            JsonObject occFac = new JsonObject();
-            for (String fid : CCNRRPMod.factions.graph().factions().keySet()) {
-                occFac.addProperty(fid, CCNRRPMod.users.aliveCountByFaction(fid));
-            }
-            occ.add("professions", occProf);
-            occ.add("factions", occFac);
-        }
-        return occ;
+                CCNRRPMod.users.cooldownUntil(uuid),
+                com.ccnrcom.rp.profession.OutfitStore.get(player.getUUID()),
+                com.ccnrcom.rp.web.AccessPolicy.personal(player));
     }
 
     private static void sendManagerState(ServerPlayer player) {
@@ -476,18 +605,6 @@ public final class CharacterService {
         if (CCNRRPMod.managerSettings != null) {
             pay.add("settings", CCNRRPMod.managerSettings.toJson());
         }
-        JsonArray eva = new JsonArray();
-        com.ccnrcom.rp.util.ConfigCrud.items("events.json", "events").forEach(eva::add);
-        pay.add("events", eva);
-        JsonArray pha = new JsonArray();
-        com.ccnrcom.rp.util.ConfigCrud.items("phases.json", "phases").forEach(pha::add);
-        pay.add("phases", pha);
-        JsonArray wav = new JsonArray();
-        com.ccnrcom.rp.util.ConfigCrud.items("spawn_waves.json", "waves").forEach(wav::add);
-        pay.add("waves", wav);
-        JsonArray lim = new JsonArray();
-        com.ccnrcom.rp.util.ConfigCrud.items("limits.json", "rules").forEach(lim::add);
-        pay.add("limits", lim);
         // serverconfig 程序化设定（管理面板「设定」标签）
         pay.add("serverConfig", com.ccnrcom.rp.config.CCNRRPConfig.values());
         return pay;
@@ -516,8 +633,8 @@ public final class CharacterService {
     private static net.minecraftforge.server.permission.nodes.PermissionNode<Boolean> crudNode(String kind) {
         String k = kind == null ? "" : kind;
         return switch (k) {
+            case "guns" -> com.ccnrcom.rp.util.Permissions.ADMIN_PROFESSION;
             case "attribute" -> com.ccnrcom.rp.util.Permissions.ADMIN_ATTRIBUTE;
-            case "var", "scheme" -> com.ccnrcom.rp.util.Permissions.ADMIN_VAR;
             default -> com.ccnrcom.rp.util.Permissions.ADMIN_FACTION;
         };
     }
@@ -542,6 +659,18 @@ public final class CharacterService {
             service().sendError(player, "ccnr_rp.error.invalid_argument", "载荷为空");
             return;
         }
+        if ("guns".equals(kind)) {
+            String result = com.ccnrcom.rp.profession.GunCatalog.edit(player, action, p);
+            if (result.equals("updated")) broadcastConfigAll(player);
+            service().sendError(player, "ccnr_rp.guns." + result);
+            return;
+        }
+        if ("wardrobe".equals(kind)) {
+            String result = com.ccnrcom.rp.profession.Wardrobe.edit(player, action, p);
+            if (result.equals("updated")) broadcastConfigAll(player);
+            service().sendError(player, "ccnr_rp.gear." + result);
+            return;
+        }
         List<String> errors;
         switch (kind) {
             case "profession" -> {
@@ -549,8 +678,7 @@ public final class CharacterService {
                 if ("delete".equals(action)) {
                     errors = CCNRRPMod.factions.deleteProfession(id);
                 } else {
-                    // 表单未编辑的字段（自部署/装备 loadout/无线电禁用）从现有定义继承，
-                    // 保存 = 表单输出覆盖到原数据上，防止空值把原字段清空（如装备被 emptyLoadout 覆盖）
+                    // 表单未编辑的字段从现有定义继承，武器库由独立管理入口维护。
                     com.ccnrcom.rp.faction.FactionProfessions.ProfessionSave save =
                             com.ccnrcom.rp.faction.FactionProfessions.resolveSave(
                                     p, CCNRRPMod.factions.findProfession(id).orElse(null));
@@ -560,7 +688,6 @@ public final class CharacterService {
                             save.factionId(),
                             save.selfDeploy(),
                             save.unlockLevel(),
-                            save.loadout(),
                             save.music(),
                             save.profile(),
                             save.cmdcamScene(),
@@ -638,84 +765,12 @@ public final class CharacterService {
                             com.ccnrcom.rp.faction.FactionProfessions.factionId(def),
                             com.ccnrcom.rp.faction.FactionProfessions.selfDeploy(def),
                             com.ccnrcom.rp.faction.FactionProfessions.unlockLevel(def),
-                            com.ccnrcom.rp.faction.FactionProfessions.loadout(def),
                             com.ccnrcom.rp.faction.FactionProfessions.music(def),
                             com.ccnrcom.rp.faction.FactionProfessions.profile(def),
                             com.ccnrcom.rp.faction.FactionProfessions.cmdcamScene(def),
                             radio,
                             radioDisabled);
                 }
-            }
-            case "event" -> {
-                String id = str(p, "id", "");
-                errors = crudArray("events.json", "events", action, id, p, o -> {
-                    if (!o.has("enabled")) {
-                        o.addProperty("enabled", true);
-                    }
-                    if (!o.has("durationSeconds")) {
-                        o.addProperty("durationSeconds", 0);
-                    }
-                    if (!o.has("triggers")) {
-                        o.add("triggers", new JsonArray());
-                    }
-                    if (!o.has("tasks")) {
-                        o.add("tasks", new JsonArray());
-                    }
-                });
-            }
-            case "phase" -> {
-                String id = str(p, "id", "");
-                errors = crudArray("phases.json", "phases", action, id, p, o -> {
-                    if (!o.has("order")) {
-                        o.addProperty("order", 0);
-                    }
-                    if (!o.has("durationMinutes")) {
-                        o.addProperty("durationMinutes", 30);
-                    }
-                });
-            }
-            case "wave" -> {
-                String id = str(p, "id", "");
-                errors = crudArray("spawn_waves.json", "waves", action, id, p, o -> {
-                    if (!o.has("mode")) {
-                        o.addProperty("mode", "BOTH");
-                    }
-                    if (!o.has("enabled")) {
-                        o.addProperty("enabled", true);
-                    }
-                    if (!o.has("count")) {
-                        o.addProperty("count", 1);
-                    }
-                    if (!o.has("minLevel")) {
-                        o.addProperty("minLevel", 0);
-                    }
-                    if (!o.has("teamIds")) {
-                        o.add("teamIds", new JsonArray());
-                    }
-                    if (!o.has("professionIds")) {
-                        o.add("professionIds", new JsonArray());
-                    }
-                    if (!o.has("factionIds")) {
-                        o.add("factionIds", new JsonArray());
-                    }
-                    if (!o.has("recruitTimeoutSeconds")) {
-                        o.addProperty("recruitTimeoutSeconds", 60);
-                    }
-                });
-            }
-            case "limit" -> {
-                String id = str(p, "id", "");
-                errors = crudArray("limits.json", "rules", action, id, p, o -> {
-                    if (!o.has("type")) {
-                        o.addProperty("type", "GLOBAL");
-                    }
-                    if (!o.has("target")) {
-                        o.addProperty("target", "");
-                    }
-                    if (!o.has("limit")) {
-                        o.addProperty("limit", 1);
-                    }
-                });
             }
             case "attribute" -> {
                 // 属性配置（部署时套用）：单字段接管，只替换 attributes 字段。
@@ -745,92 +800,11 @@ public final class CharacterService {
                     }
                 }
             }
-            case "var" -> {
-                // 自定义设定变量：create/update 整条覆盖（含预设值列表），其余是轻量单点写入。
-                // **每个 action 都必须显式列出**：未知 action 一律报错，绝不做"整条覆盖"兜底——
-                // 否则漏写一个 case 就会把 {id,presetId} 这种单点载荷当成完整变量写下去（清空类型/取值/全部预设）。
-                String id = str(p, "id", "");
-                if (CCNRRPMod.variables == null) {
-                    errors = List.of("自定义设定服务未就绪");
-                } else {
-                    switch (action) {
-                        case "create", "update" -> {
-                            com.ccnrcom.rp.variable.VariableType type =
-                                    com.ccnrcom.rp.variable.VariableType.parse(str(p, "type", "text"));
-                            if (type == null) {
-                                errors = List.of("变量类型非法: " + str(p, "type", ""));
-                            } else if ("create".equals(action)
-                                    && CCNRRPMod.variables.find(id).isPresent()) {
-                                errors = List.of("变量已存在: " + id); // create 防误覆盖（与阵营/职业语义一致）
-                            } else {
-                                errors = CCNRRPMod.variables.upsert(new com.ccnrcom.rp.variable.Variable(
-                                        id,
-                                        type,
-                                        str(p, "name", id),
-                                        str(p, "desc", ""),
-                                        str(p, "value", ""),
-                                        parsePresets(p)));
-                            }
-                        }
-                        case "delete" -> errors = CCNRRPMod.variables.delete(id);
-                        case "set" -> errors = CCNRRPMod.variables.setValue(id, str(p, "value", ""));
-                        case "presetApply" -> errors = CCNRRPMod.variables.applyPreset(id, str(p, "presetId", ""));
-                        case "presetSave" -> errors = CCNRRPMod.variables.upsertPreset(
-                                id,
-                                new com.ccnrcom.rp.variable.Variable.Preset(
-                                        str(p, "presetId", ""), str(p, "presetName", ""), str(p, "value", "")));
-                        case "presetRemove" -> errors = removePresets(id, p);
-                        default -> errors = List.of("未知操作: " + action);
-                    }
-                }
-            }
-            case "scheme" -> {
-                // 预设方案：整套变量值的命名快照；create/update 整条覆盖，apply 一键套用。
-                // 与 var 同样显式列出全部 action，未知 action 报错而不兜底覆盖。
-                String id = str(p, "id", "");
-                if (CCNRRPMod.variables == null) {
-                    errors = List.of("自定义设定服务未就绪");
-                } else {
-                    switch (action) {
-                        case "create", "update" -> {
-                            if ("create".equals(action)
-                                    && CCNRRPMod.variables.findScheme(id).isPresent()) {
-                                errors = List.of("预设方案已存在: " + id);
-                            } else {
-                                java.util.Map<String, String> values = new java.util.LinkedHashMap<>();
-                                if (p.has("values") && p.get("values").isJsonObject()) {
-                                    for (var e : p.getAsJsonObject("values").entrySet()) {
-                                        values.put(
-                                                e.getKey(),
-                                                e.getValue().isJsonNull()
-                                                        ? ""
-                                                        : e.getValue().getAsString());
-                                    }
-                                }
-                                errors = CCNRRPMod.variables.upsertScheme(
-                                        new com.ccnrcom.rp.variable.VariableScheme(id, str(p, "name", id), values));
-                            }
-                        }
-                        case "apply" -> errors = CCNRRPMod.variables.applyScheme(id);
-                        case "delete" -> errors = removeSchemes(id, p);
-                        default -> errors = List.of("未知操作: " + action);
-                    }
-                }
-            }
             default -> errors = List.of("未知类型: " + kind);
         }
         if (!errors.isEmpty()) {
             service().sendError(player, "ccnr_rp.error.invalid_argument", String.join("; ", errors));
             return;
-        }
-        if ("event".equals(kind) || "phase".equals(kind)) {
-            if (CCNRRPMod.eventManager != null) {
-                CCNRRPMod.eventManager.reload();
-            }
-        } else if ("wave".equals(kind)) {
-            if (CCNRRPMod.spawnFramework != null) {
-                CCNRRPMod.spawnFramework.reload();
-            }
         }
         service().sendError(player, "ccnr_rp.manager.crud.ok", kind, action);
         broadcastConfigAll(player); // 编辑者立即全量刷新，其余玩家异步广播
@@ -858,10 +832,7 @@ public final class CharacterService {
         String id = str(p, "id", "");
         List<String> lines = new ArrayList<>();
         List<String> users = new ArrayList<>();
-        List<String> waves = new ArrayList<>();
         List<String> profs = new ArrayList<>();
-        List<String> events = new ArrayList<>();
-        List<String> phases = new ArrayList<>();
         boolean rename = "update".equals(action);
         if ("profession".equals(kind)) {
             if (updateInvolvesIdChange("profession", id, p)) {
@@ -872,9 +843,6 @@ public final class CharacterService {
                     users.add(uuid);
                 }
             }
-            waves = referenceWaves("profession", id);
-            profs = List.of();
-            stepsReferencing("profession", id, events, phases, waves);
         } else if ("faction".equals(kind)) {
             for (String uuid : CCNRRPMod.users.uuids()) {
                 if (id.equals(CCNRRPMod.users.factionId(uuid))) {
@@ -887,23 +855,6 @@ public final class CharacterService {
                     profs.add(com.ccnrcom.rp.faction.FactionProfessions.idsSafeName(d));
                 }
             }
-            waves = referenceWaves("faction", id);
-            stepsReferencing("faction", id, events, phases, waves);
-        } else if ("wave".equals(kind)) {
-            for (var e : com.ccnrcom.rp.util.ConfigCrud.items("events.json", "events")) {
-                JsonObject hooks = e.has("hooks") && e.get("hooks").isJsonObject() ? e.getAsJsonObject("hooks") : null;
-                if (hooks != null && id.equals(str(hooks, "spawnWave", ""))) {
-                    events.add(str(e, "id", "?"));
-                }
-                if (id.equals(str(e, "spawnWave", ""))) {
-                    events.add(str(e, "id", "?"));
-                }
-            }
-            stepsReferencing("wave", id, events, phases, waves);
-        } else if ("event".equals(kind)) {
-            stepsReferencing("event", id, events, phases, waves);
-        } else if ("phase".equals(kind)) {
-            stepsReferencing("phase", id, events, phases, waves);
         } else if ("attribute".equals(kind)) {
             // 属性影响面：该阵营当前在场的成员（保存后立即重套属性）
             String fid = str(p, "factionId", id);
@@ -921,18 +872,6 @@ public final class CharacterService {
             lines.add("职业(" + profs.size() + "): " + String.join(", ", profs.subList(0, Math.min(6, profs.size())))
                     + (profs.size() > 6 ? "…" : ""));
         }
-        if (!waves.isEmpty()) {
-            lines.add("刷新波(" + waves.size() + "): " + String.join(", ", waves.subList(0, Math.min(6, waves.size())))
-                    + (waves.size() > 6 ? "…" : ""));
-        }
-        if (!events.isEmpty()) {
-            lines.add("事件(" + events.size() + "): " + String.join(", ", events.subList(0, Math.min(6, events.size())))
-                    + (events.size() > 6 ? "…" : ""));
-        }
-        if (!phases.isEmpty()) {
-            lines.add("阶段(" + phases.size() + "): " + String.join(", ", phases.subList(0, Math.min(6, phases.size())))
-                    + (phases.size() > 6 ? "…" : ""));
-        }
         if (rename && id.length() > 0) {
             // 重命名提示
         }
@@ -948,145 +887,9 @@ public final class CharacterService {
         RpChannels.sendTo(player, new RpPackets.ManagerImpactS2C(resp.toString()));
     }
 
-    /**
-     * 删除预设值：载荷带 {@code presetIds} 数组则批量删（面板勾选后一次提交，只落盘一次），
-     * 否则按单个 {@code presetId} 删（命令行与右键快捷键）。
-     */
-    private static List<String> removePresets(String varId, JsonObject p) {
-        if (CCNRRPMod.variables == null) {
-            return List.of("自定义设定服务未就绪");
-        }
-        if (p.has("presetIds") && p.get("presetIds").isJsonArray()) {
-            List<String> ids = new ArrayList<>();
-            for (var el : p.getAsJsonArray("presetIds")) {
-                if (el.isJsonPrimitive()) {
-                    ids.add(el.getAsString());
-                }
-            }
-            return CCNRRPMod.variables.deletePresets(varId, ids);
-        }
-        return CCNRRPMod.variables.deletePreset(varId, str(p, "presetId", ""));
-    }
-
-    /** 删除预设方案：载荷带 {@code ids} 数组则批量删，否则按单个 {@code id} 删。 */
-    private static List<String> removeSchemes(String id, JsonObject p) {
-        if (CCNRRPMod.variables == null) {
-            return List.of("自定义设定服务未就绪");
-        }
-        if (p.has("ids") && p.get("ids").isJsonArray()) {
-            List<String> ids = new ArrayList<>();
-            for (var el : p.getAsJsonArray("ids")) {
-                if (el.isJsonPrimitive()) {
-                    ids.add(el.getAsString());
-                }
-            }
-            return CCNRRPMod.variables.deleteSchemes(ids);
-        }
-        return CCNRRPMod.variables.deleteScheme(id);
-    }
-
-    /** 解析管理面板提交的预设值数组（非法项丢弃；规范化在 VariableService 里统一做）。 */
-    private static List<com.ccnrcom.rp.variable.Variable.Preset> parsePresets(JsonObject p) {
-        List<com.ccnrcom.rp.variable.Variable.Preset> out = new ArrayList<>();
-        if (p.has("presets") && p.get("presets").isJsonArray()) {
-            for (var el : p.getAsJsonArray("presets")) {
-                if (!el.isJsonObject()) {
-                    continue;
-                }
-                JsonObject o = el.getAsJsonObject();
-                String pid = str(o, "id", "");
-                if (pid.isBlank()) {
-                    continue;
-                }
-                out.add(new com.ccnrcom.rp.variable.Variable.Preset(pid, str(o, "name", pid), str(o, "value", "")));
-            }
-        }
-        return out;
-    }
-
     private static boolean updateInvolvesIdChange(String kind, String id, JsonObject p) {
         String oldId = str(p, "_oldId", "");
         return !oldId.isBlank() && !oldId.equals(id);
-    }
-
-    private static List<String> referenceWaves(String kind, String id) {
-        List<String> out = new ArrayList<>();
-        for (JsonObject w : com.ccnrcom.rp.util.ConfigCrud.items("spawn_waves.json", "waves")) {
-            JsonArray arr = w.has("professionIds") && w.get("professionIds").isJsonArray()
-                    ? w.getAsJsonArray("professionIds")
-                    : w.has("factionIds") && w.get("factionIds").isJsonArray() ? w.getAsJsonArray("factionIds") : null;
-            if ("faction".equals(kind)
-                    && w.has("factionIds")
-                    && w.get("factionIds").isJsonArray()) {
-                arr = w.getAsJsonArray("factionIds");
-            }
-            if (arr == null) {
-                continue;
-            }
-            for (var e : arr) {
-                if (id.equals(e.getAsString())) {
-                    out.add(str(w, "id", "?"));
-                    break;
-                }
-            }
-        }
-        return out;
-    }
-
-    private static void stepsReferencing(
-            String kind, String id, List<String> events, List<String> phases, List<String> waves) {
-        scanSteps(com.ccnrcom.rp.util.ConfigCrud.items("events.json", "events"), "ev", kind, id, events, phases, waves);
-        scanSteps(com.ccnrcom.rp.util.ConfigCrud.items("phases.json", "phases"), "ph", kind, id, events, phases, waves);
-        scanSteps(
-                com.ccnrcom.rp.util.ConfigCrud.items("spawn_waves.json", "waves"),
-                "wv",
-                kind,
-                id,
-                events,
-                phases,
-                waves);
-    }
-
-    private static void scanSteps(
-            List<JsonObject> items,
-            String prefix,
-            String kind,
-            String id,
-            List<String> events,
-            List<String> phases,
-            List<String> waves) {
-        for (JsonObject item : items) {
-            if (!item.has("sequence") || !item.get("sequence").isJsonArray()) {
-                continue;
-            }
-            for (var e : item.getAsJsonArray("sequence")) {
-                if (!e.isJsonObject()) {
-                    continue;
-                }
-                JsonObject s = e.getAsJsonObject();
-                String type = str(s, "type", "");
-                boolean hit = false;
-                if ("profession".equals(kind) && "FORCE_PICK".equals(type)) {
-                    hit = csvContains(str(s, "professions", ""), id);
-                } else if ("faction".equals(kind) && "FORCE_PICK".equals(type)) {
-                    hit = id.equals(str(s, "faction", ""));
-                } else if ("wave".equals(kind) && "WAVE".equals(type)) {
-                    hit = id.equals(str(s, "wave", ""));
-                }
-                if (!hit) {
-                    continue;
-                }
-                String name = str(item, "id", "?");
-                if ("ev".equals(prefix)) {
-                    events.add(name);
-                } else if ("ph".equals(prefix)) {
-                    phases.add(name);
-                } else {
-                    waves.add(name);
-                }
-                break;
-            }
-        }
     }
 
     private static boolean csvContains(String csv, String id) {
@@ -1152,13 +955,11 @@ public final class CharacterService {
         boolean ok = CCNRRPMod.spawnFramework.deploy(
                 player,
                 professionId,
-                CCNRRPMod.spawnFramework.defaultSelfWave(),
                 com.ccnrcom.rp.spawn.DeployFlag.of(
                         com.ccnrcom.rp.spawn.DeployFlag.FORCE_DEPLOY,
                         com.ccnrcom.rp.spawn.DeployFlag.SKIP_CINEMATIC,
                         com.ccnrcom.rp.spawn.DeployFlag.NO_MUSIC,
-                        com.ccnrcom.rp.spawn.DeployFlag.QUIET,
-                        com.ccnrcom.rp.spawn.DeployFlag.LIMIT_SKIP));
+                        com.ccnrcom.rp.spawn.DeployFlag.QUIET));
         if (!ok) {
             service().sendError(player, "ccnr_rp.spawn.error.self_deploy");
             return;
@@ -1169,39 +970,6 @@ public final class CharacterService {
                         "ccnr_rp.admin.profession.applied",
                         com.ccnrcom.rp.faction.FactionProfessions.idsSafeName(def),
                         com.ccnrcom.rp.faction.FactionProfessions.factionId(def));
-    }
-
-    /** 管理端操作「全量保存职业装备」：把管理员当前背包/护甲/副手（含 NBT）存为所选职业的 loadout。 */
-    public static void onAdminSaveProfessionFull(ServerPlayer player, String professionId) {
-        if (player == null || CCNRRPMod.factions == null) {
-            return;
-        }
-        if (!com.ccnrcom.rp.util.Permissions.canAdmin(player, com.ccnrcom.rp.util.Permissions.ADMIN_PROFESSION)) {
-            service().sendError(player, "ccnr_rp.command.no_permission");
-            return;
-        }
-        var mgr = CCNRRPMod.factions;
-        var def = mgr.findProfession(professionId).orElse(null);
-        if (def == null) {
-            service().sendError(player, "ccnr_rp.character.error.profession", professionId);
-            return;
-        }
-        com.google.gson.JsonObject loadout = com.ccnrcom.rp.profession.LoadoutManager.capture(player, true);
-        // 只更新 loadout 字段（单字段接管）：不触碰音乐/项目简历/CMDCam 场景/无线电等基础配置
-        var errors = mgr.setProfessionLoadout(professionId, loadout);
-        if (!errors.isEmpty()) {
-            service().sendError(player, "ccnr_rp.profession.error.config", String.join("; ", errors));
-            return;
-        }
-        int slots = loadout.getAsJsonArray("inventory").size()
-                + loadout.getAsJsonArray("armor").size()
-                + (loadout.has("offhand")
-                                && loadout.get("offhand").isJsonObject()
-                                && loadout.getAsJsonObject("offhand").size() > 0
-                        ? 1
-                        : 0);
-        broadcastConfigAll(player); // 装备 loadout 属配置数据：编辑者立即全量刷新，其余玩家异步广播
-        service().sendError(player, "ccnr_rp.profession.saved_full", String.valueOf(slots), professionId);
     }
 
     /** 管理端操作「设置阵营出生点」：写入该阵营的出生点列表与分布规则（SPREAD/SINGLE）。 */
@@ -1414,14 +1182,13 @@ public final class CharacterService {
     /**
      * 构建并下发用户档案列表（K 面板/客户端全量初始化）：
      * {factions, professions(含解锁等级/装备/音乐/简历), settings, admin, userXp, userLevel,
-     *  userLevelKnown, anySupportRevive, status, professionId, factionId, cooldownUntil, panelLocked}。
      *
      * <p>注意**没有** levelBase/levelPow：等级曲线不再下发，客户端因此没有任何算等级的材料 ——
      * 「取不到就不显示」这条规则的前提就在这里。
      * 单人同步路径（登录/请求/部署）：共享部分主线程构建一次，逐玩家只补少量字段。
      */
     public void sendList(ServerPlayer player) {
-        JsonObject root = buildSharedListRoot(occupancyJson());
+        JsonObject root = buildSharedListRoot();
         applyUserListFields(root, snapshot(player));
         RpChannels.sendTo(player, new RpPackets.CharacterListS2C(root.toString()));
         // 全玩家头顶标签数据（旁观者视角显示其他玩家的阵营/职业/等级）
@@ -1429,8 +1196,9 @@ public final class CharacterService {
     }
 
     /** 档案列表共享部分（纯数据构建：阵营/职业/关系/限制/设置/等级曲线等，全服同一份）。 */
-    private static JsonObject buildSharedListRoot(JsonObject occupancy) {
+    private static JsonObject buildSharedListRoot() {
         JsonObject root = new JsonObject();
+        if (CCNRRPMod.factions != null) root.add("wardrobe", CCNRRPMod.factions.wardrobe());
         JsonArray fa = new JsonArray();
         if (CCNRRPMod.factions != null) {
             CCNRRPMod.factions.graph().factions().values().forEach(f -> {
@@ -1473,15 +1241,6 @@ public final class CharacterService {
             }
         }
         root.add("groups", grps);
-        // 自定义设定（管理面板/命令枚举用）：{id,type,name,desc,value,presets[]} 与整套方案 {id,name,values{}}
-        // 服务端顶层数组，客户端只读列举；写入只经 ManagerCrudC2S（同一份校验）
-        if (CCNRRPMod.variables != null) {
-            root.add(
-                    "variables", com.ccnrcom.rp.variable.VariableRegistry.toJsonArray(CCNRRPMod.variables.variables()));
-            root.add(
-                    "schemes",
-                    com.ccnrcom.rp.variable.VariableRegistry.schemesToJsonArray(CCNRRPMod.variables.schemes()));
-        }
         // 关系测定图数据：已解析的阵营对边（a<b 去重，含生效类型；白=中立/红=敌对/绿=友好）
         JsonArray rela = new JsonArray();
         if (CCNRRPMod.factions != null) {
@@ -1529,7 +1288,46 @@ public final class CharacterService {
                         o.add("radio", profRadio.deepCopy());
                     }
                     o.addProperty("radioDisabled", com.ccnrcom.rp.faction.FactionProfessions.radioDisabled(def));
-                    o.add("loadout", com.ccnrcom.rp.faction.FactionProfessions.loadout(def));
+                    JsonArray armory = new JsonArray();
+                    for (var a : com.ccnrcom.rp.faction.FactionProfessions.armory(def)) {
+                        if (com.ccnrcom.rp.profession.GunCatalog.reserved(a.item())) continue;
+                        JsonObject ao = new JsonObject();
+                        ao.addProperty("id", a.id());
+                        ao.addProperty("category", a.category());
+                        ao.addProperty("name", a.name());
+                        ao.addProperty("slot", a.slot());
+                        ao.addProperty("item", a.item());
+                        ao.addProperty("count", a.count());
+                        // 预览只需要型号；附件、数量和实际发放的 NBT 均由服务端保管。
+                        if (a.nbt() != null
+                                && a.nbt().length() <= ARMORY_MAX_NBT_BYTES
+                                && a.item().startsWith("tacz:")) {
+                            try {
+                                var tag = com.ccnrcom.rp.profession.ItemStackCodec.decodeNbt(a.nbt())
+                                        .getCompound("tag");
+                                var model = new net.minecraft.nbt.CompoundTag();
+                                for (String key : List.of("GunId", "AmmoId", "AttachmentId")) {
+                                    String value = tag.getString(key);
+                                    if (!value.isBlank()
+                                            && value.length() <= 128
+                                            && net.minecraft.resources.ResourceLocation.tryParse(value) != null)
+                                        model.putString(key, value);
+                                }
+                                if (!model.isEmpty()) {
+                                    var display = new net.minecraft.nbt.CompoundTag();
+                                    display.putString("id", a.item());
+                                    display.putByte("Count", (byte) a.count());
+                                    display.put("tag", model);
+                                    ao.addProperty("nbt", com.ccnrcom.rp.profession.ItemStackCodec.encodeNbt(display));
+                                }
+                            } catch (IllegalStateException invalid) {
+                                LOGGER.warn("[CCNR-RP] 装备库物品 {} 的预览数据不可读", a.id());
+                            }
+                        }
+                        armory.add(ao);
+                    }
+                    o.add("armory", armory);
+                    o.add("guns", com.ccnrcom.rp.profession.GunCatalog.view(def));
                     JsonObject profSpawn = professionSpawnJson(def);
                     if (profSpawn != null) {
                         o.add("spawn", profSpawn);
@@ -1544,11 +1342,6 @@ public final class CharacterService {
             }
         }
         root.add("professions", pa);
-        // 部署人数限制规则（K 面板「限制与在职」展示用；在职统计由主线程快照传入，不在此读用户表）
-        JsonArray lim = new JsonArray();
-        com.ccnrcom.rp.util.ConfigCrud.items("limits.json", "rules").forEach(lim::add);
-        root.add("limits", lim);
-        root.add("occupancy", occupancy);
         JsonObject st = new JsonObject();
         if (CCNRRPMod.managerSettings != null) {
             st = CCNRRPMod.managerSettings.toJson();
@@ -1565,13 +1358,14 @@ public final class CharacterService {
 
     /** 档案列表逐玩家字段（主线程快照值写入；后台线程组装载荷时调用）。 */
     private static void applyUserListFields(JsonObject root, UserSnapshot s) {
+        root.add("equipment", s.equipment());
+        root.add("access", s.access());
         root.addProperty("admin", s.admin());
         root.addProperty("panelLocked", s.panelLocked());
         root.addProperty("userXp", s.userXp());
         root.addProperty("userLevel", s.userLevel());
         // false = 数据服务没确认过这个玩家的等级 → 客户端不显示等级（也不再用本地曲线推算）
         root.addProperty("userLevelKnown", s.userLevelKnown());
-        root.addProperty("anySupportRevive", s.anySupportRevive());
         root.addProperty("status", s.status());
         root.addProperty("professionId", s.professionId());
         root.addProperty("factionId", s.factionId());
@@ -1593,6 +1387,7 @@ public final class CharacterService {
             o.addProperty("name", playerName(uid));
             o.addProperty("professionId", CCNRRPMod.users.professionId(uid));
             o.addProperty("factionId", CCNRRPMod.users.factionId(uid));
+            com.ccnrcom.rp.web.AccessPolicy.decorate(o, uid, CCNRRPMod.users.professionId(uid));
             root.add(uid, o);
         }
         return root;
