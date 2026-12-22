@@ -337,14 +337,13 @@ public final class MenuScreen extends Screen {
         ScreenBackgrounds.render(gfx, this, MenuConfigStore.current().config(), true, partialTick);
 
         for (PlacedBar bar : bars) {
-            com.ccnrcom.rp.client.RpRoundRect.outlined(
+            com.ccnrcom.rp.client.RpRoundRect.fill(
                     gfx,
                     bar.rect().x(),
                     bar.rect().y(),
                     bar.rect().x2(),
                     bar.rect().y2(),
                     9,
-                    com.ccnrcom.rp.client.RpTheme.FRAME_BORDER,
                     bar.color());
         }
         for (PlacedImage image : images) {
