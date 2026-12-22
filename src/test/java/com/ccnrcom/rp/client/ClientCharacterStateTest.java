@@ -118,4 +118,30 @@ class ClientCharacterStateTest {
         org.junit.jupiter.api.Assertions.assertFalse(
                 ClientCharacterState.isAdmin(), "resetForJoin() 必须把管理权限清成 false（跨服不得沿用）");
     }
+
+    @Test
+    void weaponDistributionComesFromLoginAndResetsOnDisconnect() {
+        ClientCharacterState.resetForJoin();
+        assertEquals(false, ClientCharacterState.weaponDistributionEnabled());
+        ClientCharacterState.setList("{\"serverConfig\":{\"weaponDistribution\":true}}");
+        assertEquals(true, ClientCharacterState.weaponDistributionEnabled());
+        ClientCharacterState.resetForJoin();
+        assertEquals(false, ClientCharacterState.weaponDistributionEnabled());
+    }
+
+    @Test
+    void listSyncRetainsManagerValuesButFailsClosedForMissingOrInvalidFlag() {
+        for (String input : java.util.List.of(
+                "{}",
+                "{\"serverConfig\":null}",
+                "{\"serverConfig\":{\"weaponDistribution\":\"true\"}}",
+                "{\"serverConfig\":{\"weaponDistribution\":false}}")) {
+            ClientCharacterState.setManager("{\"serverConfig\":{\"base\":100,\"weaponDistribution\":true}}");
+            assertEquals(true, ClientCharacterState.weaponDistributionEnabled());
+            ClientCharacterState.setList(input);
+            assertEquals(false, ClientCharacterState.weaponDistributionEnabled());
+            assertEquals(100, ClientCharacterState.serverConfig().get("base").getAsInt());
+        }
+        ClientCharacterState.resetForJoin();
+    }
 }

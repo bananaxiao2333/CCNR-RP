@@ -126,6 +126,13 @@ public final class ClientCharacterState {
         }
         if (root.has("wardrobe") && root.get("wardrobe").isJsonArray())
             WorkshopOutfit.sync(root.getAsJsonArray("wardrobe"));
+        // 角色列表只携带公开配置，不替换已收到的管理面板字段。
+        serverConfig.remove("weaponDistribution");
+        if (root.has("serverConfig") && root.get("serverConfig").isJsonObject()) {
+            var config = root.getAsJsonObject("serverConfig");
+            if (config.has("weaponDistribution"))
+                serverConfig.add("weaponDistribution", config.get("weaponDistribution"));
+        }
         access = root.has("access") ? root.getAsJsonObject("access") : new JsonObject();
         if (root.has("equipment")) WorkshopOutfit.receive(root.getAsJsonObject("equipment"));
         factions.clear();
@@ -217,6 +224,7 @@ public final class ClientCharacterState {
     }
 
     public static synchronized void resetForJoin() {
+        serverConfig = new JsonObject();
         autoOpenArmed = false;
         autoOpenPending = false;
         // 管理权限默认拒绝：否则在 A 服是管理员、切到 B 服（或重连后尚未收到列表）时会**沿用上一个服的
@@ -429,6 +437,14 @@ public final class ClientCharacterState {
         return serverConfig;
     }
 
+    public static synchronized boolean weaponDistributionEnabled() {
+        var value = serverConfig.get("weaponDistribution");
+        return value != null
+                && value.isJsonPrimitive()
+                && value.getAsJsonPrimitive().isBoolean()
+                && value.getAsBoolean();
+    }
+
     public static synchronized boolean settingBool(String key, boolean def) {
         return bool(key, def);
     }
@@ -451,9 +467,9 @@ public final class ClientCharacterState {
         if (root.has("settings") && root.get("settings").isJsonObject()) {
             settings = root.getAsJsonObject("settings");
         }
-        if (root.has("serverConfig") && root.get("serverConfig").isJsonObject()) {
-            serverConfig = root.getAsJsonObject("serverConfig");
-        }
+        serverConfig = root.has("serverConfig") && root.get("serverConfig").isJsonObject()
+                ? root.getAsJsonObject("serverConfig")
+                : new JsonObject();
         isAdmin = root.has("admin") && root.get("admin").getAsBoolean();
         camScenes.clear();
         if (root.has("camScenes") && root.get("camScenes").isJsonArray()) {

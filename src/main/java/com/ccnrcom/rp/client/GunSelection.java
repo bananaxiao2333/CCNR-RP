@@ -95,10 +95,13 @@ final class GunSelection {
     }
 
     void sync(JsonObject role, RolePanelLayout layout) {
-        enabled = role != null && FirearmPolicy.allowed(field(role, "factionId"));
+        boolean wasEnabled = enabled;
+        enabled = ClientCharacterState.weaponDistributionEnabled()
+                && role != null
+                && FirearmPolicy.allowed(field(role, "factionId"));
         if (!enabled) clear();
         // 同一界面的布局变化复用职业快照，切换职业或收到新快照时重建。
-        if (currentRole != role) {
+        if (currentRole != role || wasEnabled != enabled) {
             currentRole = role;
             icons.clear();
             var all = new ArrayList<JsonObject>();
