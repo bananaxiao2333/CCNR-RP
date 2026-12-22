@@ -193,7 +193,7 @@ public class CharacterManagementScreen extends Screen {
         var map = new JsonObject();
         toolChoices().forEach((slot, id) -> map.addProperty(slot.toString(), id));
         data.add("slots", map);
-        data.add("guns", new com.google.gson.Gson().toJsonTree(guns.payload()));
+        if (guns.enabled()) data.add("guns", new com.google.gson.Gson().toJsonTree(guns.payload()));
         WorkshopOutfit.submit("tools", data);
     }
 
@@ -508,7 +508,8 @@ public class CharacterManagementScreen extends Screen {
     }
 
     private boolean showWeapons() {
-        return com.ccnrcom.rp.profession.FirearmPolicy.allowed(factionId);
+        return com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get()
+                && com.ccnrcom.rp.profession.FirearmPolicy.allowed(factionId);
     }
 
     private void pick(int c, int index) {

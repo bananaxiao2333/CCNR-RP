@@ -45,9 +45,12 @@ public final class CCNRRPConfig {
     /** 管理面板保留的当局事件条数（仅内存环形缓冲，不落盘）。 */
     public static final ConfigValue<Integer> DATA_RECENT_EVENTS;
 
+    public static final ConfigValue<Boolean> WEAPON_DISTRIBUTION;
+
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
         b.push("character");
+        WEAPON_DISTRIBUTION = b.comment("显示武器编辑及枪械配置，允许部署时发放武器、配件和弹药").define("weaponDistribution", false);
         DEATH_COOLDOWN_MINUTES = b.comment("角色死亡后的冷却时长（分钟）").define("deathCooldownMinutes", 30);
         b.pop();
         b.push("status");

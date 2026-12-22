@@ -79,6 +79,7 @@ public final class GunCatalog {
 
     public static String edit(ServerPlayer player, String action, JsonObject input) {
         try {
+            if (!com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get()) return "denied";
             String pid = str(input, "professionId");
             var mgr = CCNRRPMod.factions;
             var role = mgr.findProfession(pid).orElseThrow();
@@ -127,7 +128,8 @@ public final class GunCatalog {
 
     public static JsonArray view(JsonObject role) {
         JsonArray result = new JsonArray();
-        if (!FirearmPolicy.allowed(FactionProfessions.factionId(role))) return result;
+        if (!com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get()
+                || !FirearmPolicy.allowed(FactionProfessions.factionId(role))) return result;
         appendView(result, rows(role, "factionGuns"), true);
         appendView(result, rows(role, "guns"), false);
         return result;
@@ -188,6 +190,7 @@ public final class GunCatalog {
 
     static boolean prepare(JsonObject role, Map<String, List<String>> guns, Map<Integer, ItemStack> target) {
         if (guns.isEmpty()) return true;
+        if (!com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get()) return false;
         if (role == null || guns.size() > 2 || !FirearmPolicy.allowed(FactionProfessions.factionId(role))) return false;
         try {
             for (var selection : guns.entrySet()) {

@@ -95,7 +95,9 @@ final class GunSelection {
     }
 
     void sync(JsonObject role, RolePanelLayout layout) {
-        enabled = role != null && FirearmPolicy.allowed(field(role, "factionId"));
+        enabled = com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get()
+                && role != null
+                && FirearmPolicy.allowed(field(role, "factionId"));
         if (!enabled) clear();
         // 同一界面的布局变化复用职业快照，切换职业或收到新快照时重建。
         if (currentRole != role) {

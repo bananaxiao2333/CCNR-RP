@@ -85,7 +85,10 @@ final class GunAdminScreen extends Screen {
     }
 
     private boolean allowed(JsonObject job) {
-        return job != null && ClientCharacterState.isAdmin() && FirearmPolicy.allowed(val(job, "factionId"));
+        return job != null
+                && com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get()
+                && ClientCharacterState.isAdmin()
+                && FirearmPolicy.allowed(val(job, "factionId"));
     }
 
     @Override

@@ -22,9 +22,9 @@ import net.minecraft.network.chat.Component;
 /** 武器库按职业维护。背包物品及其 NBT 只由服务端采集，筛选只改变本地列表。 */
 public final class ArmoryAdminScreen extends Screen {
     private final InventoryPicker picker = new InventoryPicker();
-    private static final String[] CATEGORIES = {
-        "all", "weapon", "armor", "supply", "tool", "checklist", "activity", "snack", "medical"
-    };
+    private final String[] categories = com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get()
+            ? new String[] {"all", "weapon", "armor", "supply", "tool", "checklist", "activity", "snack", "medical"}
+            : new String[] {"all", "tool", "armor", "supply", "checklist", "activity", "snack", "medical"};
     private static final int ROW_H = 29;
     private final Screen parent;
     private final String professionId;
@@ -88,8 +88,8 @@ public final class ArmoryAdminScreen extends Screen {
                 y,
                 categoryW,
                 21,
-                categoryName(CATEGORIES[category]),
-                b -> chooseCategory(category % (CATEGORIES.length - 1) + 1)));
+                categoryName(categories[category]),
+                b -> chooseCategory(category % (categories.length - 1) + 1)));
         categoryButton.setTooltip(Tooltip.create(label("category_hint")));
         addRenderableWidget(
                 RpButton.primary(right - captureW, y, captureW, 21, InventoryPicker.label("add"), b -> capture()));
@@ -104,7 +104,7 @@ public final class ArmoryAdminScreen extends Screen {
 
     private void chooseCategory(int next) {
         category = next;
-        categoryButton.setMessage(categoryName(CATEGORIES[next]));
+        categoryButton.setMessage(categoryName(categories[next]));
         if (filter != 0 && filter != category) {
             filter = category;
             scroll = 0;
@@ -147,7 +147,9 @@ public final class ArmoryAdminScreen extends Screen {
     }
 
     private boolean gunsAllowed() {
-        return ClientCharacterState.isAdmin() && FirearmPolicy.allowed(str(profession(), "factionId"));
+        return com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get()
+                && ClientCharacterState.isAdmin()
+                && FirearmPolicy.allowed(str(profession(), "factionId"));
     }
 
     private void filterRows() {
@@ -156,7 +158,9 @@ public final class ArmoryAdminScreen extends Screen {
         for (var value : source) {
             if (!value.isJsonObject()) continue;
             JsonObject e = value.getAsJsonObject();
-            if (filter == 0 || CATEGORIES[filter].equals(ArmoryCategory.of(e))) rows.add(e);
+            if (!com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get() && "weapon".equals(ArmoryCategory.of(e)))
+                continue;
+            if (filter == 0 || categories[filter].equals(ArmoryCategory.of(e))) rows.add(e);
         }
     }
 
@@ -206,7 +210,7 @@ public final class ArmoryAdminScreen extends Screen {
             return;
         }
         RpChannels.sendToServer(new RpPackets.ArmoryEditC2S(
-                professionId, "", slot, nameBox.getValue().trim(), CATEGORIES[category], sourceSlot, expectedItem));
+                professionId, "", slot, nameBox.getValue().trim(), categories[category], sourceSlot, expectedItem));
         notifyUser("sent");
     }
 
@@ -229,7 +233,7 @@ public final class ArmoryAdminScreen extends Screen {
         String name = str(profession(), "name");
         String heading = title.getString() + "   /   " + (name.isBlank() ? professionId : name);
         text(g, heading, left, top + 13, right - (gunButton.visible ? 140 : 55), RpTheme.TEXT_PRIMARY);
-        for (int i = 0; i < CATEGORIES.length; i++) {
+        for (int i = 0; i < categories.length; i++) {
             int x1 = tabX(i % 5), x2 = tabX(i % 5 + 1) - 4;
             int ty = top + 33 + (i / 5) * 23;
             boolean hot = inside(mx, my, x1, ty, x2, ty + 21);
@@ -239,7 +243,7 @@ public final class ArmoryAdminScreen extends Screen {
                     ty,
                     x2,
                     ty + 21,
-                    categoryName(CATEGORIES[i]).getString(),
+                    categoryName(categories[i]).getString(),
                     RpTheme.PANEL_BORDER,
                     filter == i,
                     hot);
@@ -355,7 +359,7 @@ public final class ArmoryAdminScreen extends Screen {
             }
             return true;
         }
-        for (int i = 0; i < CATEGORIES.length; i++) {
+        for (int i = 0; i < categories.length; i++) {
             if (inside(mx, my, tabX(i % 5), top + 33 + i / 5 * 23, tabX(i % 5 + 1) - 4, top + 54 + i / 5 * 23)) {
                 setFocused(null);
                 setFilter(i);

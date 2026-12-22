@@ -32,6 +32,8 @@ public final class ArmoryManager {
         if (!requested.items().containsAll(requested.tools().keySet())) return Optional.empty();
         Map<Integer, ItemStack> items = new HashMap<>();
         for (var entry : choices.get()) {
+            if ("weapon".equals(entry.category()) && !com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get())
+                return Optional.empty();
             var id = ResourceLocation.tryParse(entry.item());
             if (id == null
                     || !ForgeRegistries.ITEMS.containsKey(id)

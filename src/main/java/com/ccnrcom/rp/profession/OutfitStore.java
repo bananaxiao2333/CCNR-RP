@@ -97,7 +97,13 @@ public final class OutfitStore {
                 var root = load(id);
                 if (profession != null) {
                     if (!root.has("tools")) root.add("tools", new JsonObject());
-                    root.getAsJsonObject("tools").add(profession, data.deepCopy());
+                    var tools = root.getAsJsonObject("tools");
+                    var previous = tools.getAsJsonObject(profession);
+                    var merged = data.deepCopy();
+                    // Omission means the weapons UI is hidden. An explicit empty object still clears a loadout.
+                    if (!merged.has("guns") && previous != null && previous.has("guns"))
+                        merged.add("guns", previous.get("guns").deepCopy());
+                    tools.add(profession, merged);
                 } else {
                     root.add(section, data.deepCopy());
                 }
