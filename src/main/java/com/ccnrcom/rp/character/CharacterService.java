@@ -1198,6 +1198,7 @@ public final class CharacterService {
     /** 档案列表共享部分（纯数据构建：阵营/职业/关系/限制/设置/等级曲线等，全服同一份）。 */
     private static JsonObject buildSharedListRoot() {
         JsonObject root = new JsonObject();
+        root.add("serverConfig", com.ccnrcom.rp.config.CCNRRPConfig.clientValues());
         if (CCNRRPMod.factions != null) root.add("wardrobe", CCNRRPMod.factions.wardrobe());
         JsonArray fa = new JsonArray();
         if (CCNRRPMod.factions != null) {

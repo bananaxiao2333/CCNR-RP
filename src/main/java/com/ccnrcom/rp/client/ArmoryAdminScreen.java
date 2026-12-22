@@ -22,9 +22,13 @@ import net.minecraft.network.chat.Component;
 /** 武器库按职业维护。背包物品及其 NBT 只由服务端采集，筛选只改变本地列表。 */
 public final class ArmoryAdminScreen extends Screen {
     private final InventoryPicker picker = new InventoryPicker();
-    private final String[] categories = com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get()
-            ? new String[] {"all", "weapon", "armor", "supply", "tool", "checklist", "activity", "snack", "medical"}
-            : new String[] {"all", "tool", "armor", "supply", "checklist", "activity", "snack", "medical"};
+    private static final String[] WITH_WEAPONS = {
+        "all", "weapon", "armor", "supply", "tool", "checklist", "activity", "snack", "medical"
+    };
+    private static final String[] WITHOUT_WEAPONS = {
+        "all", "tool", "armor", "supply", "checklist", "activity", "snack", "medical"
+    };
+    private String[] categories = ClientCharacterState.weaponDistributionEnabled() ? WITH_WEAPONS : WITHOUT_WEAPONS;
     private static final int ROW_H = 29;
     private final Screen parent;
     private final String professionId;
@@ -133,6 +137,15 @@ public final class ArmoryAdminScreen extends Screen {
     }
 
     private void updateList() {
+        var next = ClientCharacterState.weaponDistributionEnabled() ? WITH_WEAPONS : WITHOUT_WEAPONS;
+        if (categories != next) {
+            categories = next;
+            filter = scroll = 0;
+            category = 1;
+            categoryButton.setMessage(categoryName(categories[category]));
+            picker.close();
+            filterRows();
+        }
         JsonObject role = profession();
         gunButton.visible = gunButton.active = gunsAllowed();
         JsonArray current =
@@ -147,7 +160,7 @@ public final class ArmoryAdminScreen extends Screen {
     }
 
     private boolean gunsAllowed() {
-        return com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get()
+        return ClientCharacterState.weaponDistributionEnabled()
                 && ClientCharacterState.isAdmin()
                 && FirearmPolicy.allowed(str(profession(), "factionId"));
     }
@@ -158,8 +171,7 @@ public final class ArmoryAdminScreen extends Screen {
         for (var value : source) {
             if (!value.isJsonObject()) continue;
             JsonObject e = value.getAsJsonObject();
-            if (!com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get() && "weapon".equals(ArmoryCategory.of(e)))
-                continue;
+            if (!ClientCharacterState.weaponDistributionEnabled() && "weapon".equals(ArmoryCategory.of(e))) continue;
             if (filter == 0 || categories[filter].equals(ArmoryCategory.of(e))) rows.add(e);
         }
     }

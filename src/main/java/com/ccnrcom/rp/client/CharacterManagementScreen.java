@@ -508,7 +508,7 @@ public class CharacterManagementScreen extends Screen {
     }
 
     private boolean showWeapons() {
-        return com.ccnrcom.rp.config.CCNRRPConfig.WEAPON_DISTRIBUTION.get()
+        return ClientCharacterState.weaponDistributionEnabled()
                 && com.ccnrcom.rp.profession.FirearmPolicy.allowed(factionId);
     }
 

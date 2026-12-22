@@ -99,9 +99,16 @@ public final class CCNRRPConfig {
                 "noticeOffset");
     }
 
-    /** 当前所有 serverconfig 值（key → 数值），供管理面板展示。 */
-    public static JsonObject values() {
+    /** 普通玩家登录时只同步界面所需的公开开关。 */
+    public static JsonObject clientValues() {
         JsonObject o = new JsonObject();
+        o.addProperty("weaponDistribution", WEAPON_DISTRIBUTION.get());
+        return o;
+    }
+
+    /** 管理面板额外接收可编辑的设置。 */
+    public static JsonObject values() {
+        JsonObject o = clientValues();
         o.addProperty("deathCooldownMinutes", DEATH_COOLDOWN_MINUTES.get());
         o.addProperty("offlineGraceSeconds", OFFLINE_GRACE_SECONDS.get());
         o.addProperty("offlinePollSeconds", OFFLINE_POLL_SECONDS.get());
